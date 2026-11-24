@@ -1,7 +1,27 @@
+# Môi trường ảo & Python cache
 .venv/
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
+.~lock.*#
+
+# Dữ liệu & kết quả phân tích
 data/
 outputs/
-.~lock.*#
+
+# Thư mục runtime database & kết quả cục bộ
+var/
+*.duckdb
+*.sqlite3
+
+# Cấu hình môi trường chứa mật khẩu (BẢO MẬT)
+.env
+.env.*
+!.env.example
+.secrets/
+*.egg-info/
+
+# Frontend dependencies và sản phẩm build
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/

@@ -1,0 +1,11 @@
+# Cài InsightAgent từ mã nguồn; runtime dependencies lấy từ requirements.txt.
+-e .
+
+# Kiểm chứng editable/wheel ngoài checkout, không dùng build isolation để tải ngầm.
+setuptools==84.2.1
+wheel==0.48.0
+
+# Notebook và kiểm thử API
+jupyterlab==4.6.4
+ipykernel==6.31.0
+httpx==0.28.1

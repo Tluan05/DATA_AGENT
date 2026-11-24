@@ -1,0 +1,15 @@
+.git
+.venv
+data
+outputs
+var
+__pycache__
+*.egg-info
+.env
+.env.*
+!.env.example
+.secrets
+*.pyc
+frontend/node_modules
+frontend/dist
+frontend/coverage

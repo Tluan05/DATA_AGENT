@@ -1,0 +1,274 @@
+"""Chứng minh kế hoạch theo grammar và ngữ cảnh; không tự sửa điều kiện sai."""
+from datetime import date
+import re
+
+from insightagent.domain.errors import LiveError
+from insightagent.domain.models import SourceContext
+from insightagent.agent.planning.models import QueryPlan
+from insightagent.agent.planning.grammar import (
+    CURRENCY_CODES, FIELD_TERMS, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
+    _literal_bound, _requested_entity, _requested_metric, _requires_literal, _word_pattern,
+    _guard_boolean_request, _literal_required_after, _raw_span, _without_quoted_literals, plain, requested_currencies, requested_period,
+    ALL_CURRENCY_TERMS, carries_line_scope, without_line_scope,
+)
+
+
+def qualify_columns(plan: QueryPlan, context: SourceContext) -> QueryPlan:
+    """Chỉ mở rộng tên viết tắt nếu metadata xác định duy nhất; không sửa nghĩa.
+
+    `category` có thể là `retail.products.category`, còn `id` trên nhiều bảng
+    phải bị từ chối. Không bỏ filter/projection sai để làm kế hoạch chạy qua.
+    """
+    available = {table.name + "." + column.name for table in context.tables for column in table.columns}
+    def resolve(value: str) -> str:
+        if value in available:
+            return value
+        candidates = [column for column in available if column.endswith("." + value)]
+        if len(candidates) != 1:
+            raise LiveError("PLAN_REJECTED", "Cột viết tắt thiếu hoặc mơ hồ trong schema được chọn")
+        return candidates[0]
+    return plan.model_copy(update={
+        "columns": [resolve(column) for column in plan.columns],
+        "group_by": [resolve(column) for column in plan.group_by],
+        "count_distinct": resolve(plan.count_distinct) if plan.count_distinct else None,
+        "filters": [item.model_copy(update={"column": resolve(item.column)}) for item in plan.filters],
+        "order_by": [item.model_copy(update={"column": resolve(item.column)}) if item.column != "value" else item for item in plan.order_by],
+    })
+
+def _inherited_ordering(old: dict, plan: QueryPlan) -> tuple[list[dict], int]:
+    """Thứ tự và limit kế thừa khi câu mới không yêu cầu sắp xếp.
+
+    `value` chỉ tồn tại khi có aggregate; kế hoạch tổng hợp chỉ xếp theo dimension
+    hoặc `value`. Thứ tự cũ không còn hợp lệ với hình dạng kế hoạch mới thì bỏ cả
+    chuỗi (vế phá hòa phụ thuộc vế chính) và bỏ luôn limit cũ, vì top-N không có
+    thứ tự là tập dòng tùy ý.
+    """
+    order = old.get("order_by", [])
+    aggregate = plan.metric != "inspect"
+    def valid(column: str) -> bool:
+        return (column == "value" or column in plan.group_by) if aggregate else column != "value"
+    if all(valid(item["column"]) for item in order):
+        return order, old.get("limit", 100)
+    return [], 100
+
+
+def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceContext,
+                *, today: date | None = None) -> QueryPlan:
+    """Chứng minh kế hoạch khớp grammar hữu hạn và context; thiếu căn cứ thì hỏi lại.
+
+    Kiểm hai chiều: model không tự thêm điều kiện và không được bỏ yêu cầu đã
+    nhận diện. Giá trị không thuộc grammar chưa được coi là đã xác nhận chỉ vì
+    model trả JSON hợp lệ. Mỗi trường kế thừa giữ nguyên trừ thay đổi tường minh.
+    """
+    def clarify(message: str) -> None:
+        raise LiveError("PLAN_NEEDS_INPUT", message)
+
+    text = plain(question)
+    if any(word in text for word in ("loi nhuan", "gia von", "du bao", "forecast", "nguyen nhan", "nhan qua", "vi sao", "tai sao")):
+        return plan.model_copy(update={"status": "unsupported", "clarification": "Nguồn demo không có giá vốn/lợi nhuận, dự báo hoặc bằng chứng nhân quả."})
+    if plan.status != "ready":
+        return plan
+    _guard_boolean_request(question)
+    _guard_single_request(text)
+    if previous and not previous.get("query_plan"):
+        clarify("Context hội thoại cũ chưa giữ đủ grouping/phép chiếu; hãy bắt đầu hội thoại mới và nêu lại yêu cầu đầy đủ.")
+    if plan.metric is None or ("tot nhat" in text and not any(word in text for word in ("doanh thu", "so luong", "so don"))):
+        clarify("Bạn muốn dùng chỉ số nào để đánh giá?")
+    old = previous.get("query_plan", {})
+    explicit = _requested_metric(text)
+    expected_metric = explicit or previous.get("metric")
+    if not expected_metric or plan.metric != expected_metric:
+        clarify("Kế hoạch chưa khớp chỉ số hoặc kiểu dữ liệu bạn yêu cầu; hãy xác nhận chỉ số/kiểu đọc.")
+    entity = _requested_entity(text)
+    metric_base = {"revenue": "order_lines", "quantity": "order_lines", "order_count": "orders"}.get(plan.metric)
+    expected_base = metric_base or entity or (old.get("table", "").rsplit(".", 1)[-1] if old else None)
+    if not expected_base or plan.table.rsplit(".", 1)[-1] != expected_base:
+        clarify("Bảng gốc chưa khớp đối tượng khách hàng/sản phẩm/đơn/dòng mà bạn yêu cầu.")
+    roles = _field_roles(context, plan.table)
+    # Tạm thời hỏi lại nếu cùng cột có nhiều predicate: set(required_columns) không
+    # chứng minh đủ từng vế, nên không cho model âm thầm giữ một điều kiện của range/AND.
+    labels = _without_quoted_literals(text)
+    for column, terms in roles.items():
+        predicates = 0
+        for label in _field_matches(labels, terms):
+            tail = text[label.end():]
+            if plan.metric == "quantity" and column.endswith(".quantity") and re.match(r"\s+voi\b", tail):
+                continue  # "Tổng quantity với quantity > ...": lần đầu là tên metric.
+            predicates += _literal_required_after(tail)
+        if predicates > 1:
+            clarify("Nhiều điều kiện trên cùng một cột cần được xác nhận riêng; không tự bỏ bớt một vế.")
+    # qualify_columns chỉ trả cột có trong schema được chọn, hoặc raise PLAN_REJECTED.
+    plan = qualify_columns(plan, context)
+
+    # Tiền tệ/kỳ chỉ kế thừa khi kế hoạch còn dựa trên dòng ghi nhận; table/metric đã được kiểm ở trên.
+    carried = previous if carries_line_scope(plan.metric, plan.table) else without_line_scope(previous)
+    currencies = requested_currencies(question)
+    # Không dùng "bang" làm nhãn: sau plain() cả "bảng" (table) lẫn "bằng" đều thành "bang",
+    # nên "bảng sản phẩm" từng bị đọc thành mã tiền "SAN" và hỏi lại vô lý.
+    currency_hint = re.search(r"\b(?:tien te|currency|doi sang|chuyen sang)\s+([a-z]{3})\b", text)
+    if currency_hint and currency_hint[1].upper() not in CURRENCY_CODES:
+        clarify("Mã tiền tệ chưa thuộc grammar ISO được hỗ trợ; hãy xác nhận mã tiền tệ.")
+    # "Tất cả tiền tệ" bỏ lọc kế thừa; doanh thu không có tiền tệ vẫn bị hỏi lại bên dưới.
+    inherited_currency = None if any(term in text for term in ALL_CURRENCY_TERMS) else carried.get("currency")
+    expected_currency = currencies[0] if len(set(currencies)) == 1 else inherited_currency
+    if len(set(currencies)) > 1:
+        clarify("Mỗi truy vấn chỉ dùng một tiền tệ; bạn muốn chọn loại nào?")
+    if plan.currency != expected_currency or (plan.metric == "revenue" and not expected_currency):
+        clarify("Bạn muốn dùng tiền tệ nào? Kế hoạch chưa có tiền tệ được xác nhận.")
+    expected_period = requested_period(question, carried, today or date.today())
+    if (plan.period_start, plan.period_end) != expected_period:
+        clarify("Kế hoạch chưa khớp kỳ thời gian bạn yêu cầu; hãy xác nhận tháng/năm hoặc khoảng ngày.")
+
+    distinct_requested = any(word in text for word in ("khac nhau", "phan biet", "distinct", "duy nhat"))
+    distinct_roles = {column for column, terms in roles.items() if _field_matches(text, terms)}
+    if distinct_requested and plan.metric == "row_count":
+        if not plan.count_distinct or plan.count_distinct not in distinct_roles:
+            clarify("Đếm phân biệt cần đúng vai trò cột được yêu cầu, không thay bằng đếm dòng hoặc cột khác.")
+    elif distinct_requested and plan.metric == "order_count":
+        if plan.count_distinct:
+            clarify("Đếm đơn luôn DISTINCT khóa đơn theo contract, không thay khóa đếm.")
+    elif plan.count_distinct != (old.get("count_distinct") if not explicit else None):
+        clarify("Bạn muốn đếm số dòng hay giữ phép đếm giá trị phân biệt của câu trước?")
+
+    # Grouping được nhận diện cả khi bảng cần thiết bị model bỏ khỏi subset.
+    group_marker = GROUP_MARKER.search(text)
+    clear_groups = any(term in text for term in ("khong chia nhom", "khong phan nhom", "bo nhom", "mot tong", "tong chung"))
+    dimension_suffixes = {"products.category", "customers.region", "products.id", "customers.id", "orders.customer_id",
+                          "order_lines.product_id", "orders.status", "order_lines.currency"}
+    if group_marker and plan.metric != "inspect":
+        tail = text[group_marker.end():]
+        required_groups = {column for column, terms in roles.items()
+                           if ".".join(column.split(".")[-2:]) in dimension_suffixes and _field_matches(tail, terms)}
+        if not required_groups or set(plan.group_by) != required_groups:
+            clarify("Nhóm tổng hợp chưa khớp chiều phân tích được yêu cầu hoặc thiếu schema cần thiết.")
+    elif plan.metric != "inspect" and clear_groups:
+        if plan.group_by:
+            clarify("Bạn đã yêu cầu một tổng chung, không chia nhóm.")
+    elif old and (plan.metric == old.get("metric") or (
+            plan.metric != "inspect" and old.get("metric") in {"revenue", "quantity", "order_count", "row_count"})):
+        # Đổi metric tổng hợp không tự đổi chiều phân tích đã được xác nhận.
+        if plan.group_by != old.get("group_by", []):
+            clarify("Follow-up cần giữ chiều tổng hợp của câu trước trừ khi bạn yêu cầu đổi/bỏ nhóm.")
+    elif plan.group_by:
+        clarify("Nhóm tổng hợp chưa được yêu cầu.")
+
+    if plan.metric == "inspect":
+        # Chỉ phần trước điều kiện là phép chiếu; 'mã dòng có số lượng âm' không bắt trả số lượng.
+        projection = re.split(r"\b(?:co|thuoc|voi|where|trong)\b", text, maxsplit=1)[0]
+        required_projection = {column for column, terms in roles.items() if _field_matches(projection, terms)
+                               and (column.endswith(".name") or column.endswith(".id") or column.endswith(".quantity"))}
+        # Nhãn tên/mã chung chỉ áp dụng cho grain đọc, không tự đưa các cột của bảng JOIN vào output.
+        required_projection = {column for column in required_projection if (
+            column.rsplit(".", 1)[0] == plan.table or any(
+                re.search(_word_pattern(term), projection) for term in FIELD_TERMS.get(".".join(column.split(".")[-2:]), ())))}
+        if required_projection:
+            if set(plan.columns) != required_projection:
+                clarify("Các cột mã/tên/số lượng cần đúng vai trò được yêu cầu, không bỏ hoặc tự thêm cột.")
+        elif old and old.get("metric") == "inspect":
+            if plan.columns != old.get("columns", []):
+                clarify("Follow-up cần giữ phép chiếu của câu trước trừ khi bạn yêu cầu đổi cột.")
+        else:
+            clarify("Chưa xác định được các cột cần xem; hãy nêu tên/mã hoặc cột cần trả.")
+
+    clear_filters = any(term in text for term in ("bo loc", "bo dieu kien loc", "khong loc"))
+    old_filters = [] if clear_filters else old.get("filters", [])
+    current = [item.model_dump() for item in plan.filters]
+    required_columns = {column for column, terms in roles.items() if _requires_literal(text, terms)}
+    null_columns = {column for column, terms in roles.items() if _field_matches(text, terms)}
+    null_request = bool(re.search(r"\b(?:thieu|null)\b", text))
+    null_not = bool(re.search(r"\b(?:khong(?: bi)? thieu|not null|khong null)\b", text))
+    null_expected = "not_null" if null_not else "is_null"
+    if null_request:
+        # Thiếu dữ liệu phải gắn với cột rõ ràng; không mặc nhiên hiểu là thiếu tên.
+        if not null_columns:
+            clarify("Bạn muốn lọc thiếu dữ liệu ở cột nào?")
+        required_columns |= null_columns
+    negative = bool(re.search(r"\b(?:so luong|quantity)\s+(?:la\s+)?am\b", text))
+    quantity_column = next((column for column in roles if column.endswith(".order_lines.quantity")), "")
+    if negative:
+        required_columns.add(quantity_column)
+    cancelled = bool(re.search(r"\b(?:don(?: hang)?\s+(?:da |bi )?huy|trang thai\s+(?:da |bi )?huy|(?:don(?: hang)?\s+)?cancelled)\b", text))
+    status_column = next((column for column in roles if column.endswith(".orders.status")), "")
+    if cancelled:
+        required_columns.add(status_column)
+
+    # Bare follow-up chỉ thay giá trị khi một cột lọc/nhóm duy nhất đã được xác nhận.
+    bare_change = None
+    bare = re.fullmatch(r"(?:con|chi(?: lay| tinh)?)\s+([\w-]+)[?.!\s]*", text)
+    if bare and bare[1] not in {"thang", "nam", "nay", "truoc"} and plain(expected_currency or "") != bare[1]:
+        candidates = {item["column"] for item in old_filters} | set(old.get("group_by", []))
+        if len(candidates) != 1:
+            clarify("Giá trị follow-up chưa chỉ rõ cột cần thay; hãy nêu ngành hàng/khu vực/trạng thái.")
+        bare_change = (next(iter(candidates)), _raw_span(question, bare.start(1), bare.end(1)))
+        required_columns.add(bare_change[0])
+
+    for item in plan.filters:
+        if item.column not in roles:
+            clarify("Cột lọc chưa có grammar được hỗ trợ; hãy xác nhận định nghĩa trước.")
+        prior = item.model_dump() in old_filters
+        changed_here = item.column in required_columns
+        if bare_change and item.column == bare_change[0]:
+            grounded = item.op == "eq" and item.value == bare_change[1]
+        elif null_request and item.column in null_columns:
+            grounded = item.op == null_expected and item.value is None
+        elif negative and item.column == quantity_column:
+            grounded = item.op == "lt" and item.value == "0"
+        elif cancelled and item.column == status_column:
+            grounded = item.op == "eq" and item.value == "cancelled"
+        elif prior and not changed_here:
+            grounded = True
+        else:
+            grounded = _literal_bound(item, question, roles[item.column])
+        if not grounded:
+            clarify("Điều kiện lọc chưa khớp cột/operator/giá trị được yêu cầu hoặc xác nhận.")
+    if not required_columns <= {item.column for item in plan.filters}:
+        clarify("Kế hoạch đã bỏ điều kiện lọc được yêu cầu hoặc thiếu bảng chứa điều kiện đó.")
+    for item in old_filters:
+        if item["column"] not in required_columns and item not in current:
+            clarify("Follow-up cần giữ nguyên điều kiện lọc của câu trước; 'tất cả kỳ' chỉ đổi thời gian.")
+    if clear_filters and any(item.model_dump() in old.get("filters", []) and item.column not in required_columns for item in plan.filters):
+        clarify("Bạn đã yêu cầu bỏ lọc; kế hoạch vẫn giữ điều kiện cũ.")
+
+    # Limit/sort kế thừa nếu còn hợp lệ; số tháng/năm không được coi là số dòng yêu cầu.
+    # "tối đa N" không thuộc grammar limit: grammar lọc dùng nó cho toán tử <=, và nếu
+    # coi là LIMIT thì "số lượng tối đa 2" sẽ cắt còn 2 dòng mà không báo truncated.
+    inherited_order, inherited_limit = _inherited_ordering(old, plan)
+    limit_match = re.search(r"\b(?:top|gioi han|chi(?: lay)?)\s+(\d+)\b", text)
+    extreme = any(term in text for term in ("cao nhat", "lon nhat", "nhieu nhat", "muon nhat", "thap nhat", "nho nhat", "som nhat", "dau tien"))
+    requested_limit = int(limit_match[1]) if limit_match else (1 if extreme else inherited_limit)
+    if plan.limit != requested_limit:
+        clarify("Giới hạn số dòng phải đúng yêu cầu hoặc được giữ nguyên từ câu trước.")
+    sort_requested = any(re.search(_word_pattern(term), text) for term in ("xep", "sap", "tang", "giam", "nhat", "dau tien", "top", "order by"))
+    if not sort_requested:
+        if [order.model_dump() for order in plan.order_by] != inherited_order:
+            clarify("Thứ tự sắp xếp phải giữ nguyên; câu hiện tại chưa yêu cầu đổi thứ tự.")
+    else:
+        if not plan.order_by:
+            clarify("Yêu cầu xếp hạng cần thứ tự sắp xếp tường minh.")
+        direction = "desc" if any(term in text for term in ("cao nhat", "lon nhat", "giam dan", "nhieu nhat", "muon nhat")) else (
+            "asc" if any(term in text for term in ("thap nhat", "nho nhat", "tang dan", "som nhat", "dau tien")) else None)
+        expected_sort = quantity_column.rsplit(".", 1)[0] + ".recorded_at" if any(term in text for term in ("som nhat", "muon nhat")) else (
+            "value" if plan.metric != "inspect" else None)
+        if direction and plan.order_by[0].direction != direction:
+            clarify("Chiều sắp xếp chưa khớp yêu cầu.")
+        if expected_sort and plan.order_by[0].column != expected_sort:
+            clarify("Cột xếp hạng chưa khớp vai trò thời gian/chỉ số được yêu cầu.")
+        # Nhãn tên/mã chung chỉ thuộc grain đọc; không mượn "tên sản phẩm" để sort tên khách.
+        sort_text = plain(_without_quoted_literals(question))
+        if not expected_sort and not _field_matches(sort_text, roles.get(plan.order_by[0].column, (plan.order_by[0].column,))):
+            clarify("Cột sắp xếp chưa được yêu cầu.")
+        tie_marker = re.search(r"\b(?:khi trung|neu trung|khi bang nhau|neu bang nhau|pha hoa)\b", text)
+        if tie_marker:
+            tie_text = text[tie_marker.end():]
+            required_ties = {column for column, terms in roles.items() if _field_matches(tie_text, terms)}
+            if not required_ties or not required_ties <= {order.column for order in plan.order_by[1:]}:
+                clarify("Kế hoạch thiếu điều kiện phá hòa được yêu cầu; hãy xác nhận cột và thứ tự.")
+        for order in plan.order_by[1:]:
+            # Điều kiện phá hòa có vai trò/chiều riêng, không mượn chiều của metric chính.
+            matches = _field_matches(text, roles.get(order.column, (order.column,)))
+            tail = text[matches[-1].end():] if matches else ""
+            tie_direction = "desc" if re.search(r"\b(?:lon nhat|cao nhat|giam dan)\b", tail) else (
+                "asc" if re.search(r"\b(?:nho nhat|thap nhat|tang dan)\b", tail) else None)
+            if tie_direction is None or order.direction != tie_direction:
+                clarify("Điều kiện phá hòa cần đúng cột và chiều sắp xếp được yêu cầu.")
+    return plan

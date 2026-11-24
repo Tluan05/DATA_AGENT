@@ -1,0 +1,40 @@
+name: InsightAgent local checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Môi trường Python
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+      - name: Môi trường frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Regression, fake LLM, PostgreSQL riêng và đóng gói
+        run: .venv/bin/python scripts/run_checks.py regression --output outputs/test-runs/ci
+      # Chỉ whitelist báo cáo đã lọc; không upload catalog, source config hoặc thư mục evidence.
+      - name: Lưu báo cáo kể cả khi thất bại
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            outputs/test-runs/ci/summary.json
+            outputs/test-runs/ci/metadata.json
+            outputs/test-runs/ci/cases.jsonl
+            outputs/test-runs/ci/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14

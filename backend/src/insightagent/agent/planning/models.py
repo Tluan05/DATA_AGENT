@@ -1,0 +1,50 @@
+"""Hợp đồng kế hoạch và quyết định công khai; không mang kết nối hoặc SQL tùy ý."""
+from typing import Literal
+
+from pydantic import Field
+
+from insightagent.domain.models import StrictModel
+
+
+# Model chỉ đề xuất tên bảng; service vẫn kiểm lại phạm vi nguồn trước khi đọc schema.
+class TableSelection(StrictModel):
+    tables: list[str] = Field(min_length=1, max_length=4)
+
+
+# Quyết định công khai để graph chọn thực thi, hỏi lại hoặc báo ngoài phạm vi.
+class QueryDecision(StrictModel):
+    status: Literal["ready", "needs_input", "unsupported"]
+    metric: Literal["inspect", "row_count", "order_count", "revenue", "quantity"] = "inspect"
+    sql: str = Field(default="", max_length=4000)
+    clarification: str = Field(default="", max_length=500)
+
+
+# Operator hữu hạn; giá trị vẫn phải được grounding vào đúng cột trong câu hỏi/context.
+class PlanFilter(StrictModel):
+    column: str
+    op: Literal["eq", "ne", "lt", "lte", "gt", "gte", "is_null", "not_null"]
+    value: str | None = None
+
+# Cột và chiều sắp xếp được kiểm riêng, kể cả điều kiện phá hòa.
+class PlanOrder(StrictModel):
+    column: str
+    direction: Literal["asc", "desc"]
+
+class QueryPlanDraft(StrictModel):
+    """Model chỉ trích trường; không được tự quyết định hỏi lại hoặc thực thi."""
+    metric: Literal["inspect", "row_count", "order_count", "revenue", "quantity"] | None
+    table: str = ""
+    columns: list[str] = Field(default_factory=list, max_length=8)
+    group_by: list[str] = Field(default_factory=list, max_length=3)
+    count_distinct: str | None = None
+    filters: list[PlanFilter] = Field(default_factory=list, max_length=8)
+    currency: str | None = None
+    period_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    period_end: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    order_by: list[PlanOrder] = Field(default_factory=list, max_length=3)
+    limit: int = Field(default=100, ge=1, le=100)
+
+class QueryPlan(QueryPlanDraft):
+    """Quyết định công khai do backend xác nhận, không nhận source/SQL tùy ý."""
+    status: Literal["ready", "needs_input", "unsupported"]
+    clarification: str = Field(default="", max_length=500)

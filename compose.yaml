@@ -1,0 +1,51 @@
+name: insightagent
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${INSIGHTAGENT_POSTGRES_DB:-insightagent}
+      POSTGRES_USER: ${INSIGHTAGENT_POSTGRES_USER:-insightagent}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    secrets:
+      - db_password
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${INSIGHTAGENT_POSTGRES_DB:-insightagent}
+      POSTGRES_USER: ${INSIGHTAGENT_POSTGRES_USER:-insightagent}
+      POSTGRES_HOST: db
+      INSIGHTAGENT_DB_PASSWORD_FILE: /run/secrets/db_password
+      INSIGHTAGENT_DATA_DIR: /app/var
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - ./var:/app/var
+    secrets:
+      - db_password
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:
+
+secrets:
+  db_password:
+    file: ./.secrets/postgres_password

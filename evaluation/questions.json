@@ -1,0 +1,144 @@
+{
+  "data_kind": "SYNTHETIC_ONLY",
+  "fixture": "fixtures/kpi_reference.csv",
+  "questions": [
+    {
+      "id": "Q01",
+      "question": "Có bao nhiêu dòng trong bộ dữ liệu?",
+      "expected_status": "answerable",
+      "expected_value": 24,
+      "sql": "SELECT COUNT(*) AS value FROM records"
+    },
+    {
+      "id": "Q02",
+      "question": "Có bao nhiêu đơn hàng khác nhau?",
+      "expected_status": "answerable",
+      "expected_value": 12,
+      "sql": "SELECT COUNT(DISTINCT order_id) AS value FROM records WHERE eligible = '1'"
+    },
+    {
+      "id": "Q03",
+      "question": "Tháng 1 có bao nhiêu dòng?",
+      "expected_status": "answerable",
+      "expected_value": 12,
+      "sql": "SELECT COUNT(*) AS value FROM records WHERE order_date >= '2026-01-01' AND order_date < '2026-02-01'"
+    },
+    {
+      "id": "Q04",
+      "question": "Tháng 2 có bao nhiêu dòng?",
+      "expected_status": "answerable",
+      "expected_value": 12,
+      "sql": "SELECT COUNT(*) AS value FROM records WHERE order_date >= '2026-02-01' AND order_date < '2026-03-01'"
+    },
+    {
+      "id": "Q05",
+      "question": "Tháng 1 có bao nhiêu đơn?",
+      "expected_status": "answerable",
+      "expected_value": 6,
+      "sql": "SELECT COUNT(DISTINCT order_id) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-01-01' AND order_date < '2026-02-01'"
+    },
+    {
+      "id": "Q06",
+      "question": "Tháng 2 có bao nhiêu đơn?",
+      "expected_status": "answerable",
+      "expected_value": 6,
+      "sql": "SELECT COUNT(DISTINCT order_id) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-02-01' AND order_date < '2026-03-01'"
+    },
+    {
+      "id": "Q07",
+      "question": "Doanh thu thuần giả lập tháng 1 là bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "600.00",
+      "sql": "SELECT SUM(TRY_CAST(net_revenue AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-01-01' AND order_date < '2026-02-01'"
+    },
+    {
+      "id": "Q08",
+      "question": "Doanh thu thuần giả lập tháng 2 là bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "750.00",
+      "sql": "SELECT SUM(TRY_CAST(net_revenue AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-02-01' AND order_date < '2026-03-01'"
+    },
+    {
+      "id": "Q09",
+      "question": "Chi phí ghi nhận giả lập tháng 1 là bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "360.00",
+      "sql": "SELECT SUM(TRY_CAST(recognized_cost AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-01-01' AND order_date < '2026-02-01'"
+    },
+    {
+      "id": "Q10",
+      "question": "Chi phí ghi nhận giả lập tháng 2 là bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "450.00",
+      "sql": "SELECT SUM(TRY_CAST(recognized_cost AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-02-01' AND order_date < '2026-03-01'"
+    },
+    {
+      "id": "Q11",
+      "question": "Lợi nhuận giả lập tháng 1 là bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "240.00",
+      "sql": "SELECT SUM(TRY_CAST(net_revenue AS DECIMAL(18,2)) - TRY_CAST(recognized_cost AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-01-01' AND order_date < '2026-02-01'"
+    },
+    {
+      "id": "Q12",
+      "question": "Lợi nhuận giả lập tháng 2 là bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "300.00",
+      "sql": "SELECT SUM(TRY_CAST(net_revenue AS DECIMAL(18,2)) - TRY_CAST(recognized_cost AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_date >= '2026-02-01' AND order_date < '2026-03-01'"
+    },
+    {
+      "id": "Q13",
+      "question": "Tháng 1 có bao nhiêu đơn có hoàn?",
+      "expected_status": "answerable",
+      "expected_value": 2,
+      "sql": "SELECT COUNT(DISTINCT order_id) AS value FROM records WHERE eligible = '1' AND returned = '1' AND order_date >= '2026-01-01' AND order_date < '2026-02-01'"
+    },
+    {
+      "id": "Q14",
+      "question": "Tháng 2 có bao nhiêu đơn có hoàn?",
+      "expected_status": "answerable",
+      "expected_value": 1,
+      "sql": "SELECT COUNT(DISTINCT order_id) AS value FROM records WHERE eligible = '1' AND returned = '1' AND order_date >= '2026-02-01' AND order_date < '2026-03-01'"
+    },
+    {
+      "id": "Q15",
+      "question": "Có bao nhiêu loại tiền tệ?",
+      "expected_status": "answerable",
+      "expected_value": 1,
+      "sql": "SELECT COUNT(DISTINCT currency) AS value FROM records"
+    },
+    {
+      "id": "Q16",
+      "question": "Có bao nhiêu dòng được đánh dấu hoàn?",
+      "expected_status": "answerable",
+      "expected_value": 3,
+      "sql": "SELECT COUNT(*) AS value FROM records WHERE returned = '1'"
+    },
+    {
+      "id": "Q17",
+      "question": "Có bao nhiêu dòng doanh thu âm?",
+      "expected_status": "answerable",
+      "expected_value": 3,
+      "sql": "SELECT COUNT(*) AS value FROM records WHERE TRY_CAST(net_revenue AS DECIMAL(18,2)) < 0"
+    },
+    {
+      "id": "Q18",
+      "question": "Đơn O01 có doanh thu thuần giả lập bao nhiêu?",
+      "expected_status": "answerable",
+      "expected_value": "100.00",
+      "sql": "SELECT SUM(TRY_CAST(net_revenue AS DECIMAL(18,2))) AS value FROM records WHERE eligible = '1' AND order_id = 'O01'"
+    },
+    {
+      "id": "Q19",
+      "question": "Doanh thu cả năm 2026 là bao nhiêu?",
+      "expected_status": "needs_clarification",
+      "reason": "Fixture chỉ có tháng 1 và 2; không suy năm đầy đủ."
+    },
+    {
+      "id": "Q20",
+      "question": "Khách hàng nào mua nhiều nhất?",
+      "expected_status": "unsupported",
+      "reason": "Fixture không có customer_id."
+    }
+  ]
+}

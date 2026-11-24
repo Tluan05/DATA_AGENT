@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "insightagent"
+version = "0.3.0"
+description = "Evidence-first retail dataset analysis service"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+# Chỉ cài cho lượt browser E2E; regression/CI không cần tải browser adapter.
+[project.optional-dependencies]
+browser = ["playwright==1.64.1"]
+
+[project.scripts]
+insightagent-analyze = "insightagent.analysis.pipeline:main"
+insightagent-mcp = "insightagent.mcp.server:main"
+
+[tool.setuptools.packages.find]
+where = ["backend/src"]
+
+[tool.setuptools.package-data]
+"insightagent.database.catalog" = ["migrations/*.py", "migrations/versions/*.py"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
