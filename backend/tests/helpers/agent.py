@@ -34,7 +34,8 @@ class FakeClient:
     async def call(self, name, args):
         self.calls.append((name, args))
         if name == "list_source_tables":
-            data = {"tables": [t.name for t in context().tables]}
+            data = {"tables": [t.name for t in context().tables], "semantic_version": context().semantic_version,
+                    "semantics": context().semantics}
         elif name == "get_source_context":
             data = context().model_dump()
         else:

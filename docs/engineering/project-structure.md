@@ -20,7 +20,8 @@ DA_agent/
 │   │   │   ├── postgres/            # Metadata, policy, executor, worker nguồn live
 │   │   │   └── duckdb/              # CSV ingest, integrity, policy, executor, worker
 │   │   ├── evidence/                # Store và validation artifact
-│   │   ├── domain/                  # DTO công khai và lỗi nghiệp vụ
+│   │   ├── semantic/                # Hợp đồng ngữ nghĩa đóng gói (contracts/*.toml) và loader
+│   │   ├── domain/                  # DTO công khai, hợp đồng ngữ nghĩa (semantics.py) và lỗi nghiệp vụ
 │   │   ├── core/                    # Settings, paths, hash, JSON, clock
 │   │   └── analysis/                # EDA, pipeline và KPI tham chiếu
 │   ├── tests/
@@ -74,6 +75,9 @@ HTTP routes → application services → repositories / connectors / evidence
   một transaction. MCP không gọi vòng qua HTTP.
 - Public DTO không chứa kết nối; `SourceConfig` private ở `database/config.py`.
   Shared modules không tạo engine, đọc `.env` hoặc chạy process khi import.
+- Hợp đồng ngữ nghĩa (`domain/semantics.py`) là dữ liệu thuần. Chỉ phía server (registry,
+  demo, evaluation) đọc file hợp đồng qua `insightagent.semantic`; Agent nhận hợp đồng qua
+  `semantics` của danh mục bảng/context và không import loader (test kiến trúc kiểm).
 
 ## Bootstrap và database
 

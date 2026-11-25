@@ -1,15 +1,20 @@
-"""Chứng minh kế hoạch theo grammar và ngữ cảnh; không tự sửa điều kiện sai."""
+"""Chứng minh kế hoạch theo grammar và ngữ cảnh; không tự sửa điều kiện sai.
+
+Từ vựng, metric KPI, điều kiện nghiệp vụ cố định và khái niệm ngoài phạm vi đọc từ hợp đồng ngữ
+nghĩa của nguồn (`SourceContext.semantics`); phần kiểm hai chiều (không thêm, không bỏ điều kiện) là chung.
+"""
 from datetime import date
 import re
 
 from insightagent.domain.errors import LiveError
 from insightagent.domain.models import SourceContext
+from insightagent.domain.semantics import contract_from
 from insightagent.agent.planning.models import QueryPlan
 from insightagent.agent.planning.grammar import (
     CURRENCY_CODES, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
     _literal_bound, _requested_metric, _requires_literal, _word_pattern,
     _guard_boolean_request, _literal_required_after, _raw_span, _without_quoted_literals, plain, requested_currencies, requested_period,
-    ALL_CURRENCY_TERMS, KPI_BASE, NULL_REQUEST, carries_line_scope, expected_base, expected_metric,
+    ALL_CURRENCY_TERMS, NULL_REQUEST, carries_line_scope, expected_base, expected_metric, requested_predicates,
     requested_projection, unbound_literals, without_line_scope, without_metric_phrase,
 )
 
@@ -64,51 +69,57 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     def clarify(message: str) -> None:
         raise LiveError("PLAN_NEEDS_INPUT", message)
 
+    contract = contract_from(context.semantics)
     text = plain(question)
-    if any(word in text for word in ("loi nhuan", "gia von", "du bao", "forecast", "nguyen nhan", "nhan qua", "vi sao", "tai sao")):
-        return plan.model_copy(update={"status": "unsupported", "clarification": "Nguồn demo không có giá vốn/lợi nhuận, dự báo hoặc bằng chứng nhân quả."})
+    if any(word in text for word in contract.unsupported.phrases):
+        return plan.model_copy(update={"status": "unsupported", "clarification": contract.unsupported.message})
     if plan.status != "ready":
         return plan
     _guard_boolean_request(question)
-    _guard_single_request(text)
+    _guard_single_request(text, contract)
     if previous and not previous.get("query_plan"):
         clarify("Context hội thoại cũ chưa giữ đủ grouping/phép chiếu; hãy bắt đầu hội thoại mới và nêu lại yêu cầu đầy đủ.")
-    if plan.metric is None or ("tot nhat" in text and not any(word in text for word in ("doanh thu", "so luong", "so don"))):
+    metric_words = [word for spec in contract.metrics.values() for word in spec.words]
+    if plan.metric is None or ("tot nhat" in text and not any(word in text for word in metric_words)):
         clarify("Bạn muốn dùng chỉ số nào để đánh giá?")
     old = previous.get("query_plan", {})
-    explicit = _requested_metric(text)
-    metric = expected_metric(question, previous)
-    if not metric or plan.metric != metric:
+    explicit = _requested_metric(text, contract)
+    metric = expected_metric(question, previous, contract)
+    if not metric or plan.metric != metric or metric not in contract.metric_names():
         clarify("Kế hoạch chưa khớp chỉ số hoặc kiểu dữ liệu bạn yêu cầu; hãy xác nhận chỉ số/kiểu đọc.")
+    spec = contract.metrics.get(plan.metric)
     # Cùng helper với schema: bảng cố định của KPI, đối tượng trong câu, hoặc bảng lượt trước.
-    base = expected_base(question, previous)
+    base = expected_base(question, previous, contract)
     if not base or plan.table.rsplit(".", 1)[-1] != base:
         clarify("Bảng gốc chưa khớp đối tượng khách hàng/sản phẩm/đơn/dòng mà bạn yêu cầu.")
-    roles = _field_roles(context, plan.table)
+    roles = _field_roles(context, plan.table, contract)
     # Tạm thời hỏi lại nếu cùng cột có nhiều predicate: set(required_columns) không
     # chứng minh đủ từng vế, nên không cho model âm thầm giữ một điều kiện của range/AND.
-    labels = without_metric_phrase(_without_quoted_literals(text))
+    labels = without_metric_phrase(_without_quoted_literals(text), contract)
+    # Metric có nhãn trùng tên cột (hợp đồng khai trong `metric_mentions`, vd. quantity).
+    metric_column = "." + spec.table + "." + spec.column if spec and plan.metric in contract.metric_mentions else None
     for column, terms in roles.items():
         predicates = 0
         for label in _field_matches(labels, terms):
             tail = text[label.end():]
-            if plan.metric == "quantity" and column.endswith(".quantity") and re.match(r"\s+voi\b", tail):
+            if metric_column and column.endswith(metric_column) and re.match(r"\s+voi\b", tail):
                 continue  # "Tổng quantity với quantity > ...": lần đầu là tên metric.
-            predicates += _literal_required_after(tail)
+            predicates += _literal_required_after(tail, contract)
         if predicates > 1:
             clarify("Nhiều điều kiện trên cùng một cột cần được xác nhận riêng; không tự bỏ bớt một vế.")
-    if plan.metric in KPI_BASE:
-        # Compiler luôn thêm `orders.eligible = TRUE` cho KPI; filter eligible=true do model ghi lại
-        # từ "đơn hợp lệ" trùng đúng điều kiện đó nên bỏ đi không đổi nghĩa truy vấn. Làm trước khi
-        # chuẩn hóa tên cột vì model có thể gắn nhầm bảng (vd. `order_lines.eligible`). Giá trị khác
-        # (vd. false) vẫn giữ để bị từ chối ở bước kiểm filter bên dưới.
+    if spec and contract.eligibility:
+        # Compiler luôn thêm điều kiện hợp lệ của hợp đồng (vd. `orders.eligible = TRUE`) cho KPI;
+        # filter eligible=true do model ghi lại từ "đơn hợp lệ" trùng đúng điều kiện đó nên bỏ đi
+        # không đổi nghĩa truy vấn. Làm trước khi chuẩn hóa tên cột vì model có thể gắn nhầm bảng
+        # (vd. `order_lines.eligible`). Giá trị khác (vd. false) vẫn giữ để bị từ chối bên dưới.
+        eligible_name = contract.eligibility.column.rsplit(".", 1)[-1]
         plan = plan.model_copy(update={"filters": [item for item in plan.filters if not (
-            item.column.rsplit(".", 1)[-1] == "eligible" and item.op == "eq" and str(item.value).lower() in {"true", "1"})]})
+            item.column.rsplit(".", 1)[-1] == eligible_name and item.op == "eq" and str(item.value).lower() in {"true", "1"})]})
     # qualify_columns chỉ trả cột có trong schema được chọn, hoặc raise PLAN_REJECTED.
     plan = qualify_columns(plan, context)
 
-    # Tiền tệ/kỳ chỉ kế thừa khi kế hoạch còn dựa trên dòng ghi nhận; table/metric đã được kiểm ở trên.
-    carried = previous if carries_line_scope(plan.metric, plan.table) else without_line_scope(previous)
+    # Tiền tệ/kỳ chỉ kế thừa khi kế hoạch còn dựa trên bảng ghi nhận; table/metric đã được kiểm ở trên.
+    carried = previous if carries_line_scope(plan.metric, plan.table, contract) else without_line_scope(previous)
     currencies = requested_currencies(question)
     # Không dùng "bang" làm nhãn: sau plain() cả "bảng" (table) lẫn "bằng" đều thành "bang",
     # nên "bảng sản phẩm" từng bị đọc thành mã tiền "SAN" và hỏi lại vô lý.
@@ -120,7 +131,7 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     expected_currency = currencies[0] if len(set(currencies)) == 1 else inherited_currency
     if len(set(currencies)) > 1:
         clarify("Mỗi truy vấn chỉ dùng một tiền tệ; bạn muốn chọn loại nào?")
-    if plan.currency != expected_currency or (plan.metric == "revenue" and not expected_currency):
+    if plan.currency != expected_currency or (spec and spec.money and contract.currency_column and not expected_currency):
         clarify("Bạn muốn dùng tiền tệ nào? Kế hoạch chưa có tiền tệ được xác nhận.")
     expected_period = requested_period(question, carried, today or date.today())
     if (plan.period_start, plan.period_end) != expected_period:
@@ -140,8 +151,7 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     # Grouping được nhận diện cả khi bảng cần thiết bị model bỏ khỏi subset.
     group_marker = GROUP_MARKER.search(text)
     clear_groups = any(term in text for term in ("khong chia nhom", "khong phan nhom", "bo nhom", "mot tong", "tong chung"))
-    dimension_suffixes = {"products.category", "customers.region", "products.id", "customers.id", "orders.customer_id",
-                          "order_lines.product_id", "orders.status", "order_lines.currency"}
+    dimension_suffixes = {key for key, field in contract.fields.items() if field.dimension}
     if group_marker and plan.metric != "inspect":
         tail = text[group_marker.end():]
         required_groups = {column for column, terms in roles.items()
@@ -152,7 +162,7 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
         if plan.group_by:
             clarify("Bạn đã yêu cầu một tổng chung, không chia nhóm.")
     elif old and (plan.metric == old.get("metric") or (
-            plan.metric != "inspect" and old.get("metric") in {"revenue", "quantity", "order_count", "row_count"})):
+            plan.metric != "inspect" and old.get("metric") in {*contract.metrics, "row_count"})):
         # Đổi metric tổng hợp không tự đổi chiều phân tích đã được xác nhận.
         if plan.group_by != old.get("group_by", []):
             clarify("Follow-up cần giữ chiều tổng hợp của câu trước trừ khi bạn yêu cầu đổi/bỏ nhóm.")
@@ -176,7 +186,8 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     clear_filters = any(term in text for term in ("bo loc", "bo dieu kien loc", "khong loc"))
     old_filters = [] if clear_filters else old.get("filters", [])
     current = [item.model_dump() for item in plan.filters]
-    required_columns = {column for column, terms in roles.items() if _requires_literal(without_metric_phrase(text), terms)}
+    required_columns = {column for column, terms in roles.items()
+                        if _requires_literal(without_metric_phrase(text, contract), terms, contract)}
     null_columns = {column for column, terms in roles.items() if _field_matches(text, terms)}
     null_request = bool(NULL_REQUEST.search(text))
     null_not = bool(re.search(r"\b(?:khong(?: bi)? thieu|not null|khong null)\b", text))
@@ -186,14 +197,13 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
         if not null_columns:
             clarify("Bạn muốn lọc thiếu dữ liệu ở cột nào?")
         required_columns |= null_columns
-    negative = bool(re.search(r"\b(?:so luong|quantity)\s+(?:la\s+)?am\b", text))
-    quantity_column = next((column for column in roles if column.endswith(".order_lines.quantity")), "")
-    if negative:
-        required_columns.add(quantity_column)
-    cancelled = bool(re.search(r"\b(?:don(?: hang)?\s+(?:da |bi )?huy|trang thai\s+(?:da |bi )?huy|(?:don(?: hang)?\s+)?cancelled)\b", text))
-    status_column = next((column for column in roles if column.endswith(".orders.status")), "")
-    if cancelled:
-        required_columns.add(status_column)
+    # Cụm nghiệp vụ của hợp đồng tương đương filter cố định (vd. "số lượng âm" → quantity < 0,
+    # "đơn bị hủy" → status = cancelled): cột đó bắt buộc có đúng filter ấy.
+    fixed = {}
+    for predicate in requested_predicates(text, contract):
+        column = next((column for column in roles if column.endswith("." + predicate.column)), "")
+        fixed.setdefault(column, predicate)
+        required_columns.add(column)
 
     # Bare follow-up chỉ thay giá trị khi một cột lọc/nhóm duy nhất đã được xác nhận.
     bare_change = None
@@ -214,10 +224,8 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
             grounded = item.op == "eq" and item.value == bare_change[1]
         elif null_request and item.column in null_columns:
             grounded = item.op == null_expected and item.value is None
-        elif negative and item.column == quantity_column:
-            grounded = item.op == "lt" and item.value == "0"
-        elif cancelled and item.column == status_column:
-            grounded = item.op == "eq" and item.value == "cancelled"
+        elif item.column in fixed:
+            grounded = item.op == fixed[item.column].op and item.value == fixed[item.column].value
         elif prior and not changed_here:
             grounded = True
         else:
@@ -250,7 +258,9 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
             clarify("Yêu cầu xếp hạng cần thứ tự sắp xếp tường minh.")
         direction = "desc" if any(term in text for term in ("cao nhat", "lon nhat", "giam dan", "nhieu nhat", "muon nhat")) else (
             "asc" if any(term in text for term in ("thap nhat", "nho nhat", "tang dan", "som nhat", "dau tien")) else None)
-        expected_sort = quantity_column.rsplit(".", 1)[0] + ".recorded_at" if any(term in text for term in ("som nhat", "muon nhat")) else (
+        # "Sớm/muộn nhất" xếp theo cột thời gian của hợp đồng (vd. order_lines.recorded_at).
+        time_column = next((column for column in roles if contract.time_column and column.endswith("." + contract.time_column)), "")
+        expected_sort = time_column if any(term in text for term in ("som nhat", "muon nhat")) else (
             "value" if plan.metric != "inspect" else None)
         if direction and plan.order_by[0].direction != direction:
             clarify("Chiều sắp xếp chưa khớp yêu cầu.")

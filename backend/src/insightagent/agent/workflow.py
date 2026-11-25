@@ -31,7 +31,8 @@ from langsmith import tracing_context
 
 from insightagent.domain.errors import LiveError, MCPConnectionError, MCPToolError
 from insightagent.domain.models import SourceContext
-from insightagent.database.postgres.policy import confirmed_context, has_demo_kpi_contract, validate_live_sql
+from insightagent.domain.semantics import SemanticContract, contract_from
+from insightagent.database.postgres.policy import confirmed_context, source_contract, validate_live_sql
 from insightagent.agent.ports import ModelPort, ToolPort
 from insightagent.agent.state import AgentState
 from insightagent.agent.planning import (QueryPlan, QueryPlanDraft, compile_plan, ground_plan, plan_context,
@@ -39,7 +40,7 @@ from insightagent.agent.planning import (QueryPlan, QueryPlanDraft, compile_plan
 from insightagent.agent.planning.models import QueryDecision, TableSelection
 from insightagent.agent.planning.grammar import expected_base, expected_metric, requested_projection
 from insightagent.agent.planning.schema import prepare_request
-from insightagent.agent.prompts import BASELINE_SQL_PROMPT, PROMPT_VERSION, QUERY_PLAN_PROMPT, SELECT_TABLES_PROMPT
+from insightagent.agent.prompts import PROMPT_VERSION, baseline_sql_prompt, query_plan_prompt, select_tables_prompt
 from insightagent.agent.answers import render_decision_answer, render_result_answer, validate_evidence_binding
 
 # Giữ facade nội bộ nhỏ cho chỗ khởi tạo model/workflow; provider không phụ thuộc graph.
@@ -55,6 +56,13 @@ NO_TABLE_CLARIFICATION = ("Câu hỏi chưa gắn được với dữ liệu c�
 # Câu hỏi lại khi model cần trường/điều kiện nằm ngoài phạm vi grammar xác minh được.
 SCHEMA_CONFLICT_CLARIFICATION = ("Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; "
                                  "hãy nêu rõ chỉ số, cột cần lọc và giá trị (vd. category = Books), hoặc tách thành câu đơn giản hơn.")
+# Câu hỏi lại khi nguồn chưa có hợp đồng ngữ nghĩa khớp phiên bản đã đăng ký.
+UNMAPPED_CLARIFICATION = "Nguồn chưa có định nghĩa chỉ số được xác nhận."
+
+
+def catalog_contract(state: AgentState) -> SemanticContract:
+    """Hợp đồng ngữ nghĩa server công bố cùng danh mục bảng (chưa ánh xạ thì là UNMAPPED)."""
+    return contract_from(state["catalog"].get("semantics"))
 
 
 # ---------------------------------------------------------------------------
@@ -120,8 +128,9 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
     allowed = state["catalog"]["tables"]
     if run.baseline:
         return {"tables": allowed}
+    contract = catalog_contract(state)
     try:
-        selection = await run.generate(TableSelection, SELECT_TABLES_PROMPT,
+        selection = await run.generate(TableSelection, select_tables_prompt(contract),
                                        {"question": state["question"], "previous": state["previous"], "allowed_tables": allowed})
     except LiveError as exc:
         if exc.code != "LLM_SCHEMA_CONFLICT":
@@ -137,7 +146,7 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
         raise LiveError("TABLE_NOT_ALLOWED", "Model chọn bảng ngoài nguồn")
     # Grammar đã biết chắc bảng gốc (vd. "loại tiền tệ" → order_lines) mà model không chọn thì vẫn
     # nạp schema của bảng đó; chỉ thêm context trong danh mục, grounding/policy vẫn kiểm như cũ.
-    base = expected_base(state["question"], state["previous"])
+    base = expected_base(state["question"], state["previous"], contract)
     base_table = next((table for table in allowed if base and table.endswith("." + base)), None)
     if base_table and base_table not in tables:
         tables.append(base_table)
@@ -160,15 +169,15 @@ async def load_selected_context(state: AgentState, runtime: Runtime[RunScope]) -
 async def clarify_or_generate_sql(state: AgentState, runtime: Runtime[RunScope]) -> dict:
     """Quyết định lượt này chạy truy vấn hay hỏi lại; nếu chạy thì có SQL đã qua policy.
 
-    Nguồn chưa có contract KPI demo thì hỏi lại ngay, không gọi model.
+    Nguồn chưa có hợp đồng ngữ nghĩa khớp phiên bản đã đăng ký thì hỏi lại ngay, không gọi model.
     """
     source_context = SourceContext.model_validate(state["context"])
-    if not has_demo_kpi_contract(source_context):
-        return {"status": "needs_input",
-                "decision": {"status": "needs_input", "clarification": "Nguồn chưa có định nghĩa chỉ số được xác nhận."}}
+    contract = source_contract(source_context)
+    if contract is None:
+        return {"status": "needs_input", "decision": {"status": "needs_input", "clarification": UNMAPPED_CLARIFICATION}}
     if runtime.context.baseline:
-        return await _generate_baseline_sql(state, runtime.context, source_context)
-    return await _plan_and_compile(state, runtime.context, source_context)
+        return await _generate_baseline_sql(state, runtime.context, source_context, contract)
+    return await _plan_and_compile(state, runtime.context, source_context, contract)
 
 
 async def execute(state: AgentState, runtime: Runtime[RunScope]) -> dict:
@@ -196,9 +205,10 @@ async def validate(state: AgentState, runtime: Runtime[RunScope]) -> dict:
     """
     result, decision = state["result"], state["decision"]
     validate_evidence_binding(result, state["source_id"], state["run_id"], state["context"], decision)
-    answer_text = render_result_answer(result, decision["metric"], state.get("intent", {}))
+    contract = contract_from(state["context"]["semantics"])
+    answer_text = render_result_answer(result, decision["metric"], state.get("intent", {}), contract)
     if runtime.context.baseline:
-        confirmed = confirmed_context(result["sql"], decision["metric"])
+        confirmed = confirmed_context(result["sql"], decision["metric"], contract)
     else:
         confirmed = plan_context(QueryPlan.model_validate(state["intent"]), state["tables"])
     return {"answer": answer_text, "status": "succeeded", "confirmed": confirmed}
@@ -220,7 +230,8 @@ def route_after_decision(state: AgentState) -> Literal["execute", "answer"]:
 # Hai cách ra quyết định của node clarify_or_generate_sql
 # ---------------------------------------------------------------------------
 
-async def _plan_and_compile(state: AgentState, run: RunScope, source_context: SourceContext) -> dict:
+async def _plan_and_compile(state: AgentState, run: RunScope, source_context: SourceContext,
+                            contract: SemanticContract) -> dict:
     """Workflow chính: model điền kế hoạch → grounding → compiler sinh SQL.
 
     Model không được tự quyết hỏi lại: draft luôn bắt đầu ở `ready`, chỉ grounding mới
@@ -229,17 +240,18 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
     """
     question, previous = state["question"], state["previous"]
     # Giá trị grammar đã xác định chắc chắn; schema chỉ cho model chọn đúng các giá trị này.
-    metric, base = expected_metric(question, previous), expected_base(question, previous)
+    metric, base = expected_metric(question, previous, contract), expected_base(question, previous, contract)
     base_table = next((table["name"] for table in state["context"]["tables"] if base and table["name"].endswith("." + base)), None)
     projection = sorted(requested_projection(question, base_table, source_context)) if base_table and metric == "inspect" else []
     try:
-        draft = await run.generate(QueryPlanDraft, QUERY_PLAN_PROMPT, {
+        draft = await run.generate(QueryPlanDraft, query_plan_prompt(contract), {
             "question": question,
             "previous": _previous_plan_for_prompt(previous),
             "columns": {table["name"]: [column["name"] for column in table["columns"]] for table in state["context"]["tables"]},
             # Các khóa `_` là ràng buộc schema cho structured output, không được gửi vào prompt.
             "_bounds": planning_bounds(question, previous, source_context),
             "_line_scope": planning_line_scope(question, previous, source_context),
+            "_metrics": contract.metric_names(),
             "_metric": metric,
             "_base": base_table,
             "_columns": projection,
@@ -272,18 +284,20 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
     return {"intent": run.last_intent, "decision": run.last_decision, "status": decision.status}
 
 
-async def _generate_baseline_sql(state: AgentState, run: RunScope, source_context: SourceContext) -> dict:
+async def _generate_baseline_sql(state: AgentState, run: RunScope, source_context: SourceContext,
+                                 contract: SemanticContract) -> dict:
     """Baseline đối chiếu: model sinh quyết định + SQL trong một lần gọi, không có vòng sửa.
 
     SQL vẫn qua cùng policy; giữ SQL đã chuẩn hóa để so evidence theo chính SQL được gửi.
     """
     context = state["context"]
-    decision = await run.generate(QueryDecision, BASELINE_SQL_PROMPT, {
+    decision = await run.generate(QueryDecision, baseline_sql_prompt(contract), {
         "question": state["question"], "previous": state["previous"],
         "today_utc": datetime.now(timezone.utc).date().isoformat(),
         "schema": {table["name"]: {column["name"]: column["data_type"] for column in table["columns"]} for table in context["tables"]},
         "fk": [[f"{r['table']}.{r['column']}", f"{r['target_table']}.{r['target_column']}"] for r in context["relationships"]],
         "error": None,
+        "_metrics": contract.metric_names(),
     })
     if decision.status == "ready":
         if not decision.sql:

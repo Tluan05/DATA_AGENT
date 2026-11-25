@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 from insightagent.domain.errors import LiveError
+from insightagent.domain.semantics import GENERIC_METRICS
 from insightagent.agent.ports import ModelOutput, ModelRequest
 from insightagent.agent.planning.models import QueryDecision, QueryPlanDraft, TableSelection
 from insightagent.agent.planning.grammar import ALL_CURRENCY_TERMS, plain, requested_currencies, requested_period, without_line_scope
@@ -21,15 +22,22 @@ def prepare_request(output_type: type[ModelOutput], system: str, payload: dict) 
 
     Chỉ đọc câu hỏi, ngữ cảnh đã xác nhận và catalog được công bố. Giữ nguyên
     schema/thứ tự field của v13; không đưa dữ liệu, credentials hoặc oracle vào đây.
+
+    `_metrics` là danh sách metric hợp đồng của nguồn cho phép (metric chung + KPI đã bật); thiếu thì
+    chỉ có metric chung. Enum gắn đúng hình dạng cũ (`enum` + `type`), nên với nguồn demo schema gửi
+    model không đổi so với khi metric còn là Literal cố định.
     """
     schema = compact_schema(output_type.model_json_schema())
+    metrics = list(payload.get("_metrics") or GENERIC_METRICS)
     if output_type is QueryDecision:
+        schema["properties"]["metric"] = {"enum": metrics, "type": "string"}
         schema["required"] = ["status", "metric", "sql", "clarification"]
     # Enum lấy từ catalog của lượt hiện tại, không dùng danh sách model tự đưa vào.
     if output_type is TableSelection:
         schema["properties"]["tables"]["items"]["enum"] = payload["allowed_tables"]
     if output_type is QueryPlanDraft:
         # Chỉ ràng buộc bằng schema/câu hỏi/context, không bằng giá trị/đáp án fixture.
+        schema["properties"]["metric"] = {"anyOf": [{"enum": metrics, "type": "string"}, {"type": "null"}]}
         schema["properties"]["table"]["enum"] = list(payload["columns"])
         # Cùng quy tắc với grounding: kế hoạch không dựa trên dòng thì không kế thừa tiền tệ/kỳ.
         previous = payload["previous"] if payload.get("_line_scope", True) else without_line_scope(payload["previous"])
@@ -64,6 +72,7 @@ def prepare_request(output_type: type[ModelOutput], system: str, payload: dict) 
                     schema["properties"][field]["enum"] = [None]
                 else:
                     schema["properties"][field]["maxItems"] = 0
-        # Hints là ràng buộc backend cho schema, không phải nội dung từ nguồn.
-        payload = {key: value for key, value in payload.items() if key not in {"_bounds", "_line_scope", "_metric", "_base", "_columns"}}
+    # Hints là ràng buộc backend cho schema, không phải nội dung từ nguồn.
+    payload = {key: value for key, value in payload.items()
+               if key not in {"_bounds", "_line_scope", "_metric", "_base", "_columns", "_metrics"}}
     return ModelRequest(output_type=output_type, system=system, payload=payload, schema=schema)

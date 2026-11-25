@@ -5,6 +5,7 @@ import json
 from uuid import uuid4
 from insightagent.core.clock import now_utc
 from insightagent.domain.errors import LiveError
+from insightagent.domain.semantics import contract_from
 from insightagent.agent.workflow import LocalAgent
 from insightagent.agent.planning.context import CONTEXT_KEYS
 from insightagent.agent.planning.grammar import starts_new_request
@@ -96,7 +97,10 @@ class RunService:
                 "question": question, "status": "queued", "created_at": now_utc(), "answer": None, "result_id": None,
                 "error": None, "parent_run_id": conversation["context"].get("last_run_id")}
         self.repository.submit(body)
-        self.task = asyncio.create_task(self._process(body, conversation["context"]))
+        # Hợp đồng ngữ nghĩa của nguồn (đã kiểm còn cấu hình ở trên) dùng để nhận biết câu hỏi mới.
+        config = self.sources.config(conversation["source_id"])
+        contract = contract_from(config.semantics if config is not None else None)
+        self.task = asyncio.create_task(self._process(body, conversation["context"], contract))
         return body
 
     # Cập nhật cột status và JSON cùng transaction để hai cách đọc trạng thái nhất quán.
@@ -104,7 +108,7 @@ class RunService:
         self.repository.save(body)
 
     # Chạy workflow một lần rồi lưu câu trả lời/trace; lỗi không tạo vòng tự gửi lại SQL.
-    async def _process(self, body, previous):
+    async def _process(self, body, previous, contract):
         body = dict(body)
         body["status"] = "running"
         committed = False
@@ -113,7 +117,7 @@ class RunService:
         # Câu nêu metric khác hẳn là yêu cầu mới: không ghép, tránh chuỗi ghép làm Agent
         # thấy hai metric và hỏi lại mãi, khiến hội thoại kẹt.
         pending = previous.get("pending_question")
-        if pending and not starts_new_request(pending, question):
+        if pending and not starts_new_request(pending, question, contract):
             question = pending + "\nNgười dùng làm rõ: " + question
         try:
             self._save(body)

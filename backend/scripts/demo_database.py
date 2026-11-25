@@ -9,7 +9,8 @@ import subprocess
 import time
 from uuid import uuid4
 import psycopg
-from insightagent.database.postgres.demo import bootstrap, apply_batch, manifest, semantic_contract
+from insightagent.database.postgres.demo import SEMANTIC_VERSION, bootstrap, apply_batch, manifest, semantic_contract
+from insightagent.semantic import contract_sha256
 
 
 def wait_for_database(port: int, password: str, timeout: float = 30.0) -> None:
@@ -132,7 +133,8 @@ def main() -> None:
             source = {"source_id": source_id, "name": f"Bán hàng giả lập {args.variant}", "host": "127.0.0.1", "port": port,
                       "database": "retail_demo", "user": "insight_reader", "password_file": str(directory / "reader.secret"),
                       "schema_name": "retail", "tables": ["customers", "orders", "order_lines", "products"],
-                      "semantic_version": "retail-demo-v1", "semantics": semantic_contract()}
+                      "semantic_version": SEMANTIC_VERSION, "semantic_sha256": contract_sha256(SEMANTIC_VERSION),
+                      "semantics": semantic_contract()}
             (directory / "sources.json").write_text(json.dumps([source], ensure_ascii=False, indent=2), encoding="utf-8")
             state["phase"] = "ready"
             write_state(state_file, state)

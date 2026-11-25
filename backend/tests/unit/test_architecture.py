@@ -69,7 +69,7 @@ class ArchitectureBoundariesTests(unittest.TestCase):
     def test_agent_has_no_database_driver_or_secret_access(self):
         self.assert_no_imports("agent", ("psycopg", "duckdb", "sqlite3", "sqlalchemy", "alembic",
                                          "secrets", "keyring", "getpass", "dotenv", "os", "pathlib", "io",
-                                         "subprocess", "socket", "insightagent.services",
+                                         "subprocess", "socket", "insightagent.services", "insightagent.semantic",
                                          "insightagent.core.settings", "insightagent.database.config",
                                          "insightagent.mcp", "insightagent.api"))
         violations = []

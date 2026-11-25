@@ -22,6 +22,7 @@ where = ["backend/src"]
 
 [tool.setuptools.package-data]
 "insightagent.database.catalog" = ["migrations/*.py", "migrations/versions/*.py"]
+"insightagent.semantic" = ["contracts/*.toml"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

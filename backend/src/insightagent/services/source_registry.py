@@ -4,13 +4,32 @@ import re
 from pathlib import Path
 from insightagent.database.config import SourceConfig
 from insightagent.domain.errors import LiveError
+from insightagent.semantic import available_versions, contract_sha256, load_contract
+
+
+def resolve_semantics(config: SourceConfig) -> SourceConfig:
+    """Nội dung hợp đồng ngữ nghĩa lấy từ package theo `semantic_version` đã ghim.
+
+    File cấu hình nguồn chỉ cần ghim phiên bản; bản `semantics` cũ ghi kèm (vd. sources.json tạo
+    trước khi có semantic layer) được thay bằng hợp đồng đóng gói, để mọi tiến trình dùng đúng một
+    định nghĩa. Có `semantic_sha256` thì phải khớp nội dung hợp đồng đóng gói. Phiên bản không có
+    trong package thì không được ghim SHA và giữ nguyên `semantics` (thường là `unmapped`).
+    """
+    if config.semantic_version not in available_versions():
+        if config.semantic_sha256:
+            raise ValueError("pinned contract is not packaged")
+        return config
+    if config.semantic_sha256 and config.semantic_sha256 != contract_sha256(config.semantic_version):
+        raise ValueError("semantic contract checksum mismatch")
+    return config.model_copy(update={"semantics": load_contract(config.semantic_version)})
 
 
 def load_sources(path: Path | None) -> list[SourceConfig]:
+    """Đọc và kiểm cấu hình nguồn phía server; lỗi chỉ trả mã chung, không lộ nội dung file."""
     if path is None:
         return []
     try:
-        configs = [SourceConfig.model_validate(item) for item in json.loads(path.read_text(encoding="utf-8"))]
+        configs = [resolve_semantics(SourceConfig.model_validate(item)) for item in json.loads(path.read_text(encoding="utf-8"))]
         if len({item.source_id for item in configs}) != len(configs):
             raise ValueError("duplicate source")
         for config in configs:

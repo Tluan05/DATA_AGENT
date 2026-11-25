@@ -14,7 +14,8 @@ class SourceSchemaService:
         config = self.registry.config(source_id)
         # Đọc schema thật để phát hiện thiếu quyền thay vì chỉ công bố config tĩnh.
         context = self.context(source_id)
-        return SourceTableList(source_id=source_id, tables=[table.name for table in context.tables], semantic_version=config.semantic_version)
+        return SourceTableList(source_id=source_id, tables=[table.name for table in context.tables],
+                               semantic_version=config.semantic_version, semantics=context.semantics)
 
     # Kiểm tập bảng trước khi đọc metadata; revision của toàn nguồn được giữ khi lọc context.
     def context(self, source_id: str, tables: list[str] | None = None) -> SourceContext:

@@ -63,6 +63,16 @@ class LivePolicyTests(unittest.TestCase):
         unknown = context(); unknown.semantics = {"status": "UNMAPPED"}
         with self.assertRaisesRegex(LiveError, "METRIC_UNMAPPED"):
             validate_live_sql(REVENUE_SQL, unknown, "revenue")
+        # Nguồn chưa bật KPI không biết cột nào là tiền/số lượng đã duyệt: mọi SUM/AVG bị chặn kể cả
+        # khi gắn nhãn inspect; đếm/MIN/MAX vẫn đọc được.
+        for sql in ("SELECT SUM(p.id) AS value FROM retail.products p", "SELECT AVG(l.quantity) FROM retail.order_lines l"):
+            with self.subTest(sql=sql), self.assertRaisesRegex(LiveError, "METRIC_UNMAPPED"):
+                validate_live_sql(sql, unknown, "inspect")
+        validate_live_sql("SELECT COUNT(*) AS value FROM retail.products p", unknown, "row_count")
+        # Hợp đồng lệch semantic_version đã đăng ký thì không được dùng.
+        mismatched = context(); mismatched.semantic_version = "retail-demo-v0"
+        with self.assertRaisesRegex(LiveError, "METRIC_UNMAPPED"):
+            validate_live_sql(REVENUE_SQL, mismatched, "revenue")
 
     def test_columns_and_aliases_checked(self):
         for sql in ["SELECT missing FROM retail.orders", "SELECT z.id FROM retail.orders o", "SELECT id FROM retail.orders o JOIN retail.order_lines l ON o.id=l.order_id"]:

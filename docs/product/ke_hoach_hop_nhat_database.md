@@ -26,13 +26,13 @@ PostgreSQL "warehouse" (tách khỏi DB catalog của ứng dụng)
    ├─ raw_olist.*   ← nạp nguyên văn (cột text), thêm _load_id
    └─ olist.*       ← kiểu dữ liệu chuẩn, PK/FK, index; role insight_reader chỉ đọc schema này
    ▲
-semantic/olist.toml  ← hợp đồng ngữ nghĩa: thực thể, nhãn tiếng Việt, cột, metric KPI (ghim SHA-256)
+semantic/contracts/olist-v1.toml ← hợp đồng ngữ nghĩa: thực thể, nhãn tiếng Việt, cột, metric KPI (ghim SHA-256)
    │
 Agent (Groq) → grammar/grounding/compiler/policy đọc hợp đồng → MCP → worker chỉ đọc → evidence
    (evidence ghi thêm load_id + SHA-256 file nguồn của lần nạp đang dùng)
 ```
 
-Nguồn `retail` demo vẫn chạy cùng cơ chế, với hợp đồng `semantic/retail_demo.toml`.
+Nguồn `retail` demo vẫn chạy cùng cơ chế, với hợp đồng `semantic/contracts/retail-demo-v1.toml`.
 
 ## 3. Hiện trạng cần xử lý
 
@@ -75,6 +75,13 @@ khi gỡ luồng CSV.
 - Cập nhật AGENTS.md: bỏ quy tắc về DuckDB/CSV và launcher `sql_worker.py` (theo quyết định gỡ luồng CSV).
 
 ### P1 — Semantic layer, giữ nguyên hành vi (lớn, rủi ro cao nhất)
+
+**Trạng thái: hoàn thành 25/11/2026.** Hợp đồng đặt ở `backend/src/insightagent/semantic/contracts/`
+(`retail-demo-v1.toml`); `semantic_sha256` trong `sources.json` là tùy chọn để cấu hình cũ vẫn chạy.
+Bằng chứng nghiệm thu: test hiện có đạt không đổi kỳ vọng (chỉ thêm tham số hợp đồng ở lời gọi
+helper), đối chiếu trước/sau trên kế hoạch đã lưu trùng khớp, `regression` và `model-smoke` 6/6 đạt;
+xem [lịch sử thay đổi](../history/changelog.md). Benchmark coverage không chạy lại vì request gửi
+model không đổi.
 
 - Định nghĩa `SemanticContract` (Pydantic, `domain/`) và file `semantic/retail_demo.toml` mô tả đúng
   những gì đang hard-code: thực thể và nhãn, vai trò cột, metric (SUM/COUNT DISTINCT, bảng gốc, điều

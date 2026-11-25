@@ -139,13 +139,20 @@ Bốn bảng `retail.customers`, `retail.orders`, `retail.order_lines`, `retail.
 có PK/FK thật. Một dòng `order_lines` là một dòng ghi nhận, giữ điều chỉnh âm.
 Doanh thu giả lập là SUM(net_amount) của đơn eligible theo một currency; kỳ theo
 recorded_at, UTC, khoảng [đầu kỳ, cuối kỳ). Số đơn theo kỳ là DISTINCT orders.id có
-dòng ghi nhận thuộc kỳ, không phải COUNT(*) sau JOIN. Grain/contract nằm trong module
-demo, trạng thái SYNTHETIC_ONLY và business_approved=false. Không có giá vốn/lợi nhuận,
-dự báo hoặc kết luận nhân quả. KPI Online Retail II không được thay đổi trạng thái.
+dòng ghi nhận thuộc kỳ, không phải COUNT(*) sau JOIN. Grain/contract nằm trong hợp đồng
+ngữ nghĩa `backend/src/insightagent/semantic/contracts/retail-demo-v1.toml`, trạng thái
+SYNTHETIC_ONLY và business_approved=false. Không có giá vốn/lợi nhuận, dự báo hoặc kết luận
+nhân quả. KPI Online Retail II không được thay đổi trạng thái.
 
 Nguồn khác không được tự nhận contract demo qua tên/schema. Registry gắn cấu hình và
-semantic version với source_id. Phiên bản này chỉ thực thi KPI của contract demo;
-nguồn UNMAPPED cần xác nhận và bổ sung contract/validator trước khi dùng KPI.
+semantic version với source_id; nội dung hợp đồng lấy từ package theo `semantic_version`
+(bản `semantics` ghi kèm trong `sources.json` cũ được thay bằng bản đóng gói). Cấu hình có thể
+ghim `semantic_sha256` (script demo luôn ghi); lệch với hợp đồng đóng gói thì registry từ chối
+với `SOURCE_CONFIG`, nên sửa hợp đồng phải tăng phiên bản thay vì âm thầm đổi nghĩa. Grammar,
+grounding, compiler, SQL policy, prompt và câu trả lời đều đọc hợp đồng này (semantic layer,
+25/11/2026). KPI chỉ bật khi hợp đồng đã phê duyệt nghiệp vụ hoặc là nguồn giả lập
+(SYNTHETIC_ONLY); hợp đồng MAPPED chưa phê duyệt chỉ cho đọc/đếm. Nguồn UNMAPPED không được lập
+kế hoạch và bị chặn mọi SUM/AVG. Đổi hợp đồng làm đổi `schema_revision` của nguồn.
 Init mới tạo source UUID riêng cho từng instance; variant và manifest chỉ mô tả
 fixture, không dùng làm danh tính DB. Stop/start nguồn cũ không thay source_id.
 Không lấy toàn bộ dữ liệu hoặc đáp án benchmark vào context. Metadata được lấy lại
@@ -159,8 +166,9 @@ API mới: `GET /sources`, `GET /sources/{id}/tables`, `POST /sources/{id}/conte
 `GET /runs/{id}`, `GET /runs/{id}/trace`. `GET /results/{id}` đọc cả hai loại evidence.
 
 Context input gồm `tables`. Query input gồm `tables`, `schema_revision`, `sql`,
-`metric` và `row_limit`. Metric hỗ trợ inspect/row_count/order_count/revenue/quantity;
-inspect chỉ mô tả truy vấn dữ liệu, không tự gắn nhãn KPI. LLM không cung cấp credentials.
+`metric` và `row_limit`. Metric gồm inspect/row_count (mọi nguồn) và metric KPI của hợp đồng
+ngữ nghĩa đã bật (nguồn demo: order_count/revenue/quantity); inspect chỉ mô tả truy vấn dữ
+liệu, không tự gắn nhãn KPI. LLM không cung cấp credentials.
 
 MCP vẫn có hai tool CSV. Khi cấu hình nguồn live, thêm `list_source_tables`,
 `get_source_context`, `execute_source_sql` với schema output cụ thể. API/MCP dùng chung

@@ -1,9 +1,14 @@
 """Hợp đồng kế hoạch và quyết định công khai; không mang kết nối hoặc SQL tùy ý."""
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
 from insightagent.domain.models import StrictModel
+
+# Tên metric do hợp đồng ngữ nghĩa của nguồn quyết định (metric chung + KPI đã bật), nên kiểu ở đây
+# chỉ giới hạn hình dạng; `prepare_request` gắn enum đúng danh sách của nguồn vào structured output,
+# còn grounding và SQL policy kiểm lại metric theo hợp đồng.
+MetricName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)]
 
 
 # Model chỉ đề xuất tên bảng; service vẫn kiểm lại phạm vi nguồn trước khi đọc schema.
@@ -14,7 +19,7 @@ class TableSelection(StrictModel):
 # Quyết định công khai để graph chọn thực thi, hỏi lại hoặc báo ngoài phạm vi.
 class QueryDecision(StrictModel):
     status: Literal["ready", "needs_input", "unsupported"]
-    metric: Literal["inspect", "row_count", "order_count", "revenue", "quantity"] = "inspect"
+    metric: MetricName = "inspect"
     sql: str = Field(default="", max_length=4000)
     clarification: str = Field(default="", max_length=500)
 
@@ -32,7 +37,7 @@ class PlanOrder(StrictModel):
 
 class QueryPlanDraft(StrictModel):
     """Model chỉ trích trường; không được tự quyết định hỏi lại hoặc thực thi."""
-    metric: Literal["inspect", "row_count", "order_count", "revenue", "quantity"] | None
+    metric: MetricName | None
     table: str = ""
     columns: list[str] = Field(default_factory=list, max_length=8)
     group_by: list[str] = Field(default_factory=list, max_length=3)

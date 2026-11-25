@@ -46,10 +46,13 @@ class SourceContext(StrictModel):
         self.relationships = [r for r in self.relationships if r.table in selected and r.target_table in selected]
 
 
-# Danh mục gọn cho bước chọn bảng trước khi Agent nhận context chi tiết.
+# Danh mục gọn cho bước chọn bảng trước khi Agent nhận context chi tiết. `semantics` là hợp đồng ngữ
+# nghĩa của nguồn (cùng nội dung với `SourceContext.semantics`): Agent cần nó ngay từ bước chọn bảng
+# để dựng prompt và biết bảng gốc của metric, trước khi đọc schema chi tiết.
 class SourceTableList(StrictModel):
     source_id: str
     tables: list[str]
     semantic_version: str
+    semantics: dict[str, Any]
 
 

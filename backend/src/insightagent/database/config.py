@@ -18,5 +18,8 @@ class SourceConfig(StrictModel):
     # Nguồn chưa đăng ký ngữ nghĩa không tự được coi là đã phê duyệt KPI.
     semantic_version: str = "unmapped"
     semantics: dict[str, Any] = Field(default_factory=lambda: {"status": "UNMAPPED", "business_approved": False})
+    # SHA-256 nội dung hợp đồng đóng gói mà cấu hình này đã kiểm (tùy chọn). Có ghim mà lệch thì
+    # registry từ chối, để sửa hợp đồng không âm thầm đổi nghĩa của nguồn đang chạy.
+    semantic_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 

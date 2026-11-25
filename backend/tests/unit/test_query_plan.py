@@ -7,6 +7,11 @@ from insightagent.agent.answers import render_result_answer
 from insightagent.domain.models import LiveError
 from insightagent.database.postgres.policy import validate_live_sql
 from tests.helpers.live import context, REVENUE_SQL
+from insightagent.domain.semantics import contract_from
+from insightagent.database.postgres.demo import semantic_contract
+
+# Hợp đồng ngữ nghĩa của nguồn demo mà các helper grammar dùng.
+RETAIL = contract_from(semantic_contract())
 
 
 class QueryPlanTests(unittest.TestCase):
@@ -144,7 +149,7 @@ class QueryPlanTests(unittest.TestCase):
                 self.assertEqual(request.schema["properties"]["currency"]["enum"], currency)
                 self.assertEqual(request.schema["properties"]["period_start"]["enum"], start)
         # Lọc tiền tệ kế thừa phải hiện trong câu trả lời của metric không phải tiền.
-        answer = render_result_answer({"rows": [{"value": 4}], "truncated": False}, "quantity", quantity.model_dump())
+        answer = render_result_answer({"rows": [{"value": 4}], "truncated": False}, "quantity", quantity.model_dump(), RETAIL)
         self.assertIn("chỉ dòng tiền tệ GBP", answer)
 
     def test_policy_rejects_metric_decorations_and_fake_counts(self):
@@ -414,10 +419,10 @@ class QueryPlanTests(unittest.TestCase):
         """
         from insightagent.agent.planning.grammar import expected_metric
         previous = plan_context(self.revenue(period_start="2026-01-01", period_end="2026-02-01"), [])
-        self.assertEqual(expected_metric("Còn tháng 2/2026?", previous), "revenue")
-        self.assertEqual(expected_metric("Liệt kê tên tất cả sản phẩm.", {}), "inspect")
-        self.assertEqual(expected_metric("Còn số đơn thì sao?", previous), "order_count")
-        self.assertIsNone(expected_metric("Ngành hàng nào tốt nhất?", {}))
+        self.assertEqual(expected_metric("Còn tháng 2/2026?", previous, RETAIL), "revenue")
+        self.assertEqual(expected_metric("Liệt kê tên tất cả sản phẩm.", {}, RETAIL), "inspect")
+        self.assertEqual(expected_metric("Còn số đơn thì sao?", previous, RETAIL), "order_count")
+        self.assertIsNone(expected_metric("Ngành hàng nào tốt nhất?", {}, RETAIL))
         payload = {"question": "Còn tháng 2/2026?", "previous": previous["query_plan"],
                    "columns": {"retail.order_lines": ["id", "net_amount", "currency"]}, "_metric": "revenue"}
         request = prepare_request(QueryPlanDraft, "Extract a plan", payload)
@@ -436,7 +441,7 @@ class QueryPlanTests(unittest.TestCase):
         unnamed = QueryPlan(status="ready", metric="row_count", table="retail.customers",
                             filters=[PlanFilter(column="retail.customers.name", op="is_null")])
         self.assertEqual(ground_plan(unnamed, "Có bao nhiêu khách hàng chưa có tên?", {}, context()).status, "ready")
-        self.assertEqual(expected_metric("Số khách hàng theo từng khu vực?", {}), "row_count")
+        self.assertEqual(expected_metric("Số khách hàng theo từng khu vực?", {}, RETAIL), "row_count")
         by_region = QueryPlan(status="ready", metric="row_count", table="retail.customers", group_by=["retail.customers.region"])
         self.assertEqual(ground_plan(by_region, "Số khách hàng theo từng khu vực?", {}, context()).status, "ready")
 
@@ -474,8 +479,8 @@ class QueryPlanTests(unittest.TestCase):
     def test_schema_pins_base_table_and_requested_projection(self):
         """Grammar biết chắc bảng gốc/cột cần trả thì schema chỉ cho đúng giá trị đó."""
         from insightagent.agent.planning.grammar import expected_base, requested_projection
-        self.assertEqual(expected_base("Dữ liệu bán hàng có bao nhiêu loại tiền tệ khác nhau?", {}), "order_lines")
-        self.assertEqual(expected_base("Tổng doanh thu GBP?", {}), "order_lines")
+        self.assertEqual(expected_base("Dữ liệu bán hàng có bao nhiêu loại tiền tệ khác nhau?", {}, RETAIL), "order_lines")
+        self.assertEqual(expected_base("Tổng doanh thu GBP?", {}, RETAIL), "order_lines")
         self.assertEqual(requested_projection("Liệt kê tên tất cả sản phẩm.", "retail.products", context()), {"retail.products.name"})
         self.assertEqual(requested_projection("Liệt kê id và name sản phẩm có category Furniture", "retail.products", context()),
                          {"retail.products.id", "retail.products.name"})
@@ -504,7 +509,7 @@ class QueryPlanTests(unittest.TestCase):
         """"Tổng số lượng ... là bao nhiêu?" là SUM(quantity), không phải đếm dòng."""
         from insightagent.agent.planning.grammar import expected_base, expected_metric
         question = "Tổng số lượng sản phẩm bán ra của các đơn hợp lệ là bao nhiêu?"
-        self.assertEqual((expected_metric(question, {}), expected_base(question, {})), ("quantity", "order_lines"))
+        self.assertEqual((expected_metric(question, {}, RETAIL), expected_base(question, {}, RETAIL)), ("quantity", "order_lines"))
         # Model gắn nhầm bảng cho cột eligible vẫn được hiểu là điều kiện KPI có sẵn, không gây lỗi.
         plan = QueryPlan(status="ready", metric="quantity", table="retail.order_lines",
                          filters=[PlanFilter(column="retail.order_lines.eligible", op="eq", value="true")])

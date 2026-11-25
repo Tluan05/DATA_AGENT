@@ -139,14 +139,20 @@ cho nguồn PostgreSQL.
 | `CONTEXT_CHANGED` | Artifact context đã lưu không khớp revision |
 | `SQL_SYNTAX` | SQL sai cú pháp, hoặc literal sai định dạng kiểu (ngày cần `YYYY-MM-DD`) |
 | `SQL_COLUMN` | Cột thiếu hoặc mơ hồ so với context đã chọn |
-| `METRIC_UNMAPPED` | Metric chưa đăng ký hoặc nguồn chưa có contract KPI |
-| `METRIC_POLICY` | SQL vi phạm guard KPI (eligible, một currency, aggregate trực tiếp, grain JOIN) |
+| `METRIC_UNMAPPED` | Metric không có trong hợp đồng ngữ nghĩa của nguồn, hoặc nguồn chưa bật KPI (chưa ánh xạ, chưa phê duyệt, hay hợp đồng lệch `semantic_version`). Nguồn chưa bật KPI còn bị chặn mọi `SUM`/`AVG`, kể cả khi gắn nhãn `inspect` |
+| `METRIC_POLICY` | SQL vi phạm guard KPI của hợp đồng (điều kiện hợp lệ, một currency, aggregate trực tiếp đúng cột, grain JOIN) |
 | `RESULT_TYPE` | Kết quả có kiểu cột chưa hỗ trợ serialize (vd. uuid, json, array, interval) |
 | `RESULT_CHANGED` | Checksum artifact kết quả đã lưu không khớp nội dung |
 | `RESULT_INVALID` | Artifact kết quả không đúng hợp đồng evidence |
 
 Text SQL do policy trả về (DuckDB và PostgreSQL) không còn comment: text đó là text được
 thực thi, nên comment trong SQL đầu vào bị bỏ khi chuẩn hóa.
+
+Từ 25/11/2026, output của `list_source_tables` có thêm `semantics`: hợp đồng ngữ nghĩa của
+nguồn, cùng nội dung với `semantics` của `get_source_context`. Agent cần hợp đồng ngay từ bước
+chọn bảng (prompt và bảng gốc của metric). Guard KPI của policy PostgreSQL đọc từ hợp đồng này,
+không gắn cứng tên bảng/cột của nguồn demo; xem
+[quyết định kiến trúc](architecture-decisions.md).
 
 Khởi động/kết nối thất bại và tool call mất transport được client chuyển thành `MCPConnectionError`.
 Không tự retry: execute_sql đọc dataset nhưng **ghi evidence mới**, vì vậy công bố

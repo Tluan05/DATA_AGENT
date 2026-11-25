@@ -4,10 +4,11 @@ Dùng repository bộ nhớ và Agent giả theo kịch bản; không mở catal
 """
 from contextlib import asynccontextmanager
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from insightagent.database.postgres.demo import SOURCE_ID
+from insightagent.database.postgres.demo import SOURCE_ID, semantic_contract
 from insightagent.services.runs import RunService
 
 CONVERSATION = "c-1"
@@ -34,8 +35,9 @@ class MemoryRuns:
 
 
 class Sources:
+    """Nguồn demo đã cấu hình; RunService chỉ đọc hợp đồng ngữ nghĩa để nhận biết câu hỏi mới."""
     def config(self, source_id):
-        return None
+        return SimpleNamespace(semantics=semantic_contract())
 
 
 class ScriptedAgent:

@@ -1,20 +1,33 @@
-"""Policy PostgreSQL riêng; không nới policy DuckDB để model chạy qua."""
+"""Policy PostgreSQL riêng; không nới policy DuckDB để model chạy qua.
+
+Guard KPI (điều kiện hợp lệ, một tiền tệ, phép tổng hợp đúng cột, không nhân grain) đọc từ hợp đồng
+ngữ nghĩa của nguồn (`SourceContext.semantics`), không gắn cứng tên bảng/cột của nguồn demo.
+"""
 from sqlglot import exp, parse
 from sqlglot.errors import ParseError
 from insightagent.domain.models import LiveError, SourceContext
+from insightagent.domain.semantics import GENERIC_METRICS, UNMAPPED, SemanticContract, contract_from
 
 # Giới hạn hàm bằng allowlist và chặn các cấu trúc SQL ngoài phạm vi MVP.
 FUNCTIONS = {"COUNT", "SUM", "AVG", "MIN", "MAX", "ROUND", "COALESCE", "NULLIF", "ABS", "LOWER", "UPPER", "CAST", "DATE_TRUNC", "TIMESTAMP_TRUNC", "EXTRACT", "AND", "OR", "NOT"}
 BLOCKED = (exp.Subquery, exp.CTE, exp.With, exp.Window, exp.Union, exp.Except,
            exp.Intersect, exp.Into, exp.Lateral, exp.Unnest, exp.Lock, exp.Dot,
            exp.Operator, exp.TableSample)
-# Phiên bản ngữ nghĩa duy nhất hiện có contract KPI (dữ liệu demo giả lập).
-DEMO_SEMANTIC_VERSION = "retail-demo-v1"
 
 
-def has_demo_kpi_contract(context: SourceContext) -> bool:
-    """Nguồn có contract KPI demo; workflow và policy cùng dựa vào điều kiện này."""
-    return context.semantics.get("status") == "SYNTHETIC_ONLY" and context.semantic_version == DEMO_SEMANTIC_VERSION
+def source_contract(context: SourceContext) -> SemanticContract | None:
+    """Hợp đồng ngữ nghĩa đã ánh xạ và khớp `semantic_version` của nguồn; không có thì None.
+
+    Workflow và policy cùng dựa vào điều kiện này: nguồn chưa ánh xạ (hoặc hợp đồng lệch phiên
+    bản đã đăng ký) không được lập kế hoạch và không có metric KPI nào.
+    """
+    contract = contract_from(context.semantics)
+    return contract if contract.mapped and contract.version == context.semantic_version else None
+
+
+def _column_parts(qualified: str | None) -> tuple[str, str] | None:
+    """Tách `bảng.cột` của hợp đồng; None khi hợp đồng không khai báo cột đó."""
+    return tuple(qualified.split(".", 1)) if qualified else None  # type: ignore[return-value]
 
 
 def _conjuncts(node) -> list:
@@ -27,7 +40,12 @@ def _conjuncts(node) -> list:
 
 
 def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect") -> str:
-    """Chỉ SELECT, JOIN đẳng thức đúng FK và guard KPI của contract demo."""
+    """Chỉ SELECT, JOIN đẳng thức đúng FK và guard KPI theo hợp đồng ngữ nghĩa của nguồn.
+
+    Metric KPI chỉ dùng được khi hợp đồng bật KPI (đã phê duyệt, hoặc nguồn giả lập để kiểm chứng).
+    Mọi aggregate chạm cột của metric SUM bị coi là KPI dù được gắn nhãn khác. Nguồn chưa bật KPI
+    không biết cột nào là tiền/số lượng đã duyệt, nên mọi SUM/AVG đều bị chặn với `METRIC_UNMAPPED`.
+    """
     def reject(message: str, code: str = "QUERY_REJECTED") -> None:
         raise LiveError(code, message)
 
@@ -107,6 +125,10 @@ def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect")
             reject("JOIN không theo quan hệ đã xác nhận")
         visited.add(new_table)
 
+    contract = source_contract(context) or UNMAPPED
+    kpi_enabled = contract.kpi_enabled
+    eligibility = _column_parts(contract.eligibility.column) if contract.eligibility else None
+    currency_column = _column_parts(contract.currency_column)
     # Chỉ nhận guard bắt buộc ở các conjunct ngoài cùng, không bị OR/NOT vô hiệu hóa.
     predicates = _conjuncts(tree.args["where"].this) if tree.args.get("where") else []
     eligible = False
@@ -118,50 +140,55 @@ def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect")
                 left, right = right, left
             if isinstance(left, exp.Column):
                 relation, column = column_key(left)
-                if relation.endswith(".orders") and column == "eligible" and isinstance(right, exp.Boolean) and right.this is True:
+                if (eligibility and relation.endswith("." + eligibility[0]) and column == eligibility[1]
+                        and isinstance(right, exp.Boolean) and right.this is True):
                     eligible = True
-                if relation.endswith(".order_lines") and column == "currency" and isinstance(right, exp.Literal) and right.is_string:
+                if (currency_column and relation.endswith("." + currency_column[0]) and column == currency_column[1]
+                        and isinstance(right, exp.Literal) and right.is_string):
                     currencies.add(right.this)
     # Guard bắt buộc không đủ: phép tổng hợp phải là chính biểu thức đầu ra,
     # không chấp nhận SUM(amount)*2, COUNT(*)+1 hoặc aggregate đặt trong HAVING.
     aggregations = list(tree.find_all(exp.AggFunc))
-    amount = any(c.name == "net_amount" for a in aggregations for c in a.find_all(exp.Column))
-    quantity = any(c.name == "quantity" for a in aggregations for c in a.find_all(exp.Column))
-    if metric not in {"inspect", "row_count", "order_count", "revenue", "quantity"}:
+    aggregated = {c.name for a in aggregations for c in a.find_all(exp.Column)}
+    sum_columns = {spec.column for spec in contract.metrics.values() if spec.aggregate == "sum"}
+    money = bool(aggregated & {spec.column for spec in contract.metrics.values() if spec.money})
+    measured = bool(aggregated & sum_columns)
+    if not kpi_enabled:
+        measured = measured or any(isinstance(a, (exp.Sum, exp.Avg)) for a in aggregations)
+    spec = contract.metrics.get(metric)
+    if metric not in GENERIC_METRICS and spec is None:
         reject("Metric chưa đăng ký", "METRIC_UNMAPPED")
-    if metric in {"revenue", "quantity", "order_count"} or amount or quantity:
-        if not has_demo_kpi_contract(context):
+    if spec or measured:
+        if not kpi_enabled:
             reject("Chưa có contract KPI hỗ trợ cho nguồn", "METRIC_UNMAPPED")
-        if not eligible:
-            reject("KPI cần WHERE orders.eligible = TRUE", "METRIC_POLICY")
-    if amount and len(currencies) != 1:
+        if eligibility and not eligible:
+            reject(f"KPI cần WHERE {contract.eligibility.column} = TRUE", "METRIC_POLICY")
+    if money and currency_column and len(currencies) != 1:
         reject("Tiền cần lọc đúng một currency", "METRIC_POLICY")
-    if metric == "row_count" and (amount or quantity):
+    if metric == "row_count" and measured:
         reject("Metric số dòng không được gắn nhãn cho tổng tiền/số lượng", "METRIC_POLICY")
-    if metric == "revenue" and not any(isinstance(a, exp.Sum) and isinstance(a.this, exp.Column) and a.this.name == "net_amount" for a in aggregations):
-        reject("Doanh thu demo phải SUM(net_amount)", "METRIC_POLICY")
-    if metric == "quantity" and not any(isinstance(a, exp.Sum) and isinstance(a.this, exp.Column) and a.this.name == "quantity" for a in aggregations):
-        reject("Số lượng phải SUM(quantity)", "METRIC_POLICY")
-    if metric == "order_count":
+    if spec and spec.aggregate == "sum" and not any(
+            isinstance(a, exp.Sum) and isinstance(a.this, exp.Column) and a.this.name == spec.column for a in aggregations):
+        reject(f"Metric {metric} phải SUM({spec.table}.{spec.column})", "METRIC_POLICY")
+    if spec and spec.aggregate == "count_distinct":
         valid_count = any(isinstance(a, exp.Count) and isinstance(a.this, exp.Distinct)
                           and len(a.this.expressions) == 1 and isinstance(a.this.expressions[0], exp.Column)
-                          and column_key(a.this.expressions[0])[0].endswith(".orders")
-                          and a.this.expressions[0].name == "id" for a in aggregations)
+                          and column_key(a.this.expressions[0])[0].endswith("." + spec.table)
+                          and a.this.expressions[0].name == spec.column for a in aggregations)
         if not valid_count:
-            reject("Số đơn phải COUNT(DISTINCT orders.id)", "METRIC_POLICY")
+            reject(f"Metric {metric} phải COUNT(DISTINCT {spec.table}.{spec.column})", "METRIC_POLICY")
     if metric != "inspect":
         projections = [item.this if isinstance(item, exp.Alias) else item for item in tree.expressions]
         direct = [item for item in projections if isinstance(item, exp.AggFunc)]
         if len(direct) != 1 or len(aggregations) != 1 or tree.args.get("having"):
             reject("Metric cần đúng một aggregate trực tiếp, không bọc phép tính hoặc HAVING", "METRIC_POLICY")
         aggregate = direct[0]
-        if metric in {"revenue", "quantity"}:
-            expected = "net_amount" if metric == "revenue" else "quantity"
-            line_table = next((name for name in aliases.values() if name.endswith(".order_lines")), "")
+        if spec and spec.aggregate == "sum":
+            line_table = next((name for name in aliases.values() if name.endswith("." + spec.table)), "")
             if (not isinstance(aggregate, exp.Sum) or not isinstance(aggregate.this, exp.Column)
-                    or column_key(aggregate.this) != (line_table, expected)):
+                    or column_key(aggregate.this) != (line_table, spec.column)):
                 reject("Metric phải SUM trực tiếp cột ghi nhận tương ứng", "METRIC_POLICY")
-            # KPI dòng chỉ JOIN từ con lên cha; đi xuống bảng con có thể nhân tiền.
+            # Metric SUM chỉ JOIN từ bảng gốc (con) lên cha; đi xuống bảng con có thể nhân tiền.
             reachable = {line_table}
             changed = True
             while changed:
@@ -189,8 +216,14 @@ def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect")
     return tree.sql(dialect="postgres", comments=False)
 
 
-def confirmed_context(sql: str, metric: str) -> dict:
-    """Chỉ nhớ filter đọc từ SQL đã thực thi, không tin nhãn filter model tự khai."""
+def confirmed_context(sql: str, metric: str, contract: SemanticContract) -> dict:
+    """Chỉ nhớ filter đọc từ SQL đã thực thi, không tin nhãn filter model tự khai.
+
+    Cột filter được nhớ (`context_filter`), cột tiền tệ và cột thời gian lấy từ hợp đồng của nguồn.
+    """
+    filter_columns = {key.split(".", 1)[1] for key, field in contract.fields.items() if field.context_filter}
+    currency_column = (_column_parts(contract.currency_column) or ("", ""))[1]
+    time_column = (_column_parts(contract.time_column) or ("", ""))[1]
     tree = parse(sql, read="postgres")[0]
     result = {"metric": metric, "filters": {}, "tables": [f"{t.db}.{t.name}" for t in tree.find_all(exp.Table)],
               "period_start": None, "period_end": None, "currency": None}
@@ -202,11 +235,11 @@ def confirmed_context(sql: str, metric: str) -> dict:
         if not isinstance(value, exp.Literal):
             continue
         column = term.left.name
-        if column in {"category", "region", "status"} and isinstance(term, exp.EQ):
+        if column in filter_columns and isinstance(term, exp.EQ):
             result["filters"][column] = value.this
-        elif column == "currency" and isinstance(term, exp.EQ):
+        elif currency_column and column == currency_column and isinstance(term, exp.EQ):
             result["currency"] = value.this
-        elif column == "recorded_at":
+        elif time_column and column == time_column:
             if isinstance(term, exp.GTE): result["period_start"] = value.this
             if isinstance(term, exp.LT): result["period_end"] = value.this
     return result

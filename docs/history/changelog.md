@@ -260,3 +260,29 @@ Xem [hướng dẫn](../engineering/testing.md) và [báo cáo](../reports/toi_u
   từng bị hỏi lại thừa nay trả đúng đáp án chuẩn. Chưa chạy lại toàn bộ bộ coverage (hạn mức ngày).
 - Bộ `coverage` được khai lại là đã dùng để phát triển (`development_use_allowed: true`): số đo trên
   bộ này từ nay là số trên tập phát triển; cần bộ câu hỏi mới viết độc lập để đo khách quan.
+
+## Semantic layer: Agent đọc hợp đồng ngữ nghĩa thay vì gắn cứng schema demo — 25/11/2026
+
+Giai đoạn P1 của [kế hoạch hợp nhất một luồng database](../product/ke_hoach_hop_nhat_database.md).
+
+- Thêm `domain/semantics.py` (`SemanticContract`, dữ liệu thuần) và package `insightagent.semantic`
+  đọc hợp đồng đóng gói `semantic/contracts/<version>.toml`. Hợp đồng `retail-demo-v1` chép nguyên văn
+  từ vựng, metric KPI, điều kiện `eligible`, cột tiền tệ/thời gian, cụm nghiệp vụ cố định, khái niệm
+  ngoài phạm vi và ghi chú prompt đang gắn cứng trước đây.
+- Grammar, grounding, compiler, SQL policy PostgreSQL, prompt (thành hàm dựng từ hợp đồng), câu trả
+  lời và enum metric của structured output đọc hợp đồng của nguồn. Agent nhận hợp đồng qua `semantics`
+  của `list_source_tables` (trường mới) và `get_source_context`; không import loader (test kiến trúc).
+- Registry lấy nội dung hợp đồng theo `semantic_version` (sources.json cũ vẫn chạy); có thể ghim
+  `semantic_sha256`, lệch thì `SOURCE_CONFIG`. Đổi hợp đồng làm đổi `schema_revision` của nguồn.
+- Policy chặt hơn với nguồn chưa bật KPI: mọi `SUM`/`AVG` bị chặn `METRIC_UNMAPPED`, kể cả gắn nhãn
+  `inspect`; hợp đồng MAPPED chưa phê duyệt chỉ cho đọc/đếm. Ba thông báo lỗi `METRIC_POLICY` đổi câu
+  chữ (vd. "Metric revenue phải SUM(order_lines.net_amount)"), mã lỗi giữ nguyên.
+- Giữ nguyên hành vi trên nguồn demo: prompt trùng từng ký tự nên `PROMPT_VERSION` vẫn
+  `postgres-plan-v13`; schema structured output giống hệt. Đối chiếu bản trước/sau trên 126 câu hỏi,
+  1.850 kế hoạch (đã lưu từ 41 lần benchmark và biến thể), 1.128 cặp câu hội thoại, 860 SQL: kết quả
+  grammar/schema, grounding + SQL biên dịch, nhận diện yêu cầu mới và câu trả lời trùng khớp; policy
+  cùng mã lỗi ở mọi trường hợp, chỉ 181 trường hợp khác câu chữ thông báo nêu trên.
+- Kiểm chứng: `regression` đủ 14 bước (311 case: 229 unit, 21 frontend, 16 contracts, hai baseline 18
+  đáp án, wheel, 9 PostgreSQL integration) và `model-smoke` 6/6 với Groq đạt. Không chạy lại bộ
+  coverage với Groq vì request gửi model không đổi (tiết kiệm hạn mức).
+

@@ -1,5 +1,9 @@
 """Kiểm liên kết evidence và render bằng chính giá trị đã lưu, không gọi LLM."""
 from insightagent.domain.errors import LiveError
+from insightagent.domain.semantics import SemanticContract
+
+# Tiêu đề của metric chung; metric KPI lấy tiêu đề từ hợp đồng ngữ nghĩa của nguồn.
+GENERIC_TITLES = {"inspect": "Kết quả truy vấn", "row_count": "Số dòng dữ liệu"}
 
 
 def validate_evidence_binding(result: dict, source_id: str, run_id: str, context: dict, decision: dict) -> None:
@@ -8,12 +12,16 @@ def validate_evidence_binding(result: dict, source_id: str, run_id: str, context
         raise LiveError("INVALID_EVIDENCE", "Kết quả sai nguồn/revision")
 
 
-def render_result_answer(result: dict, metric: str, intent: dict) -> str:
-    """Số, NULL và cảnh báo lấy nguyên từ evidence; không tự suy độ mới upstream."""
-    title = {"inspect": "Kết quả truy vấn", "revenue": "Doanh thu ghi nhận giả lập", "order_count": "Số đơn thuộc phạm vi", "quantity": "Số lượng ghi nhận", "row_count": "Số dòng dữ liệu"}[metric]
+def render_result_answer(result: dict, metric: str, intent: dict, contract: SemanticContract) -> str:
+    """Số, NULL và cảnh báo lấy nguyên từ evidence; không tự suy độ mới upstream.
+
+    Tiêu đề metric KPI và ghi chú cuối câu trả lời (vd. "Dữ liệu giả lập") lấy từ hợp đồng của nguồn.
+    """
+    spec = contract.metrics.get(metric)
+    title = spec.title if spec else GENERIC_TITLES[metric]
     if metric == "row_count" and intent.get("count_distinct"):
         title = "Số giá trị phân biệt"
-    if metric == "revenue" and intent.get("currency"):
+    if spec and spec.money and intent.get("currency"):
         title += " (" + intent["currency"] + ")"
     elif intent.get("currency"):
         # Tiền tệ kế thừa vẫn lọc dòng ghi nhận; nêu rõ để kết quả không bị hiểu là toàn bộ.
@@ -26,7 +34,7 @@ def render_result_answer(result: dict, metric: str, intent: dict) -> str:
         answer = title + ": xem bảng kết quả có bằng chứng bên dưới."
     if result["truncated"]:
         answer += " Kết quả bị cắt; không coi bảng này là toàn bộ dữ liệu."
-    answer += " Dữ liệu giả lập; thời điểm truy vấn không chứng minh độ mới upstream."
+    answer += " " + contract.answer_note
     return answer
 
 
