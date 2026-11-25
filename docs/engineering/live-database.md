@@ -1,6 +1,6 @@
 # MVP nguồn PostgreSQL và Agent — cập nhật 25/11/2026
 
-Đường live đã được bổ sung bên cạnh nguồn CSV. Workflow dùng LangGraph và LLM Groq
+Đây là luồng dữ liệu duy nhất của sản phẩm (luồng CSV/DuckDB đã gỡ ngày 25/11/2026). Workflow dùng LangGraph và LLM Groq
 (`openai/gpt-oss-20b` qua API; trước 25/11/2026 là Ollama `qwen3:4b` local); chất lượng
 model phải đọc trong báo cáo đánh giá, không suy từ tests fake LLM. API chỉ dành cho localhost/một người dùng, một process.
 
@@ -15,15 +15,14 @@ ports; adapter Groq ở `agent/providers/groq.py`, compiler/grounding ở
 
 `database/catalog/` giữ schema/repository/migrations của ứng dụng;
 `database/postgres/` giữ discovery, policy, executor/worker của nguồn live;
-`database/duckdb/` giữ luồng file. Đây là các vai trò DB riêng, không hợp nhất catalog
-và nguồn demo hoặc đổi volume. `evidence/store.py` giữ kiểm tra/publish artifact,
-`core/` giữ clock/hash/JSON/path/config dùng chung. `bootstrap.create_services()`
+`database/warehouse/` giữ loader nạp dữ liệu. Catalog, warehouse và nguồn demo là các vai trò DB riêng,
+không hợp nhất hoặc đổi volume. `evidence/store.py` giữ kiểm tra/publish artifact,
+`core/` giữ clock/JSON/path/config dùng chung. `bootstrap.create_services()`
 chuẩn bị runtime tường minh; constructor service chỉ lắp dependency.
 
-Giữ factory `insightagent.api:create_app` và CLI `insightagent-mcp`,
-`insightagent-analyze`. Module canonical là `insightagent.mcp.server` và
-`insightagent.analysis.pipeline`; `insightagent.mcp_server.server` là launcher cũ
-chuyển tiếp. Worker canonical nằm trong `database`, launcher cũ không sao chép code.
+Giữ factory `insightagent.api:create_app` và CLI `insightagent-mcp`, `insightagent-load`. Module
+canonical là `insightagent.mcp.server` và `insightagent.database.warehouse.cli`;
+`insightagent.mcp_server.server` là launcher cũ chuyển tiếp. Worker canonical nằm trong `database`, launcher cũ không sao chép code.
 
 ## Khởi động độc lập với dữ liệu hiện có
 
@@ -107,7 +106,7 @@ npm ci
 INSIGHTAGENT_API_TARGET=http://127.0.0.1:8001 npm run dev
 ```
 
-Chọn **Database và Agent**, chọn nguồn rồi hỏi. **Phân tích CSV** vẫn dùng luồng cũ.
+Chọn nguồn rồi hỏi (giao diện chỉ còn luồng database).
 Để xem record trực tiếp, bấm tên bảng bên trái hoặc tab **Xem dữ liệu**, rồi **Đọc dữ liệu**.
 Mỗi lần đọc dùng cùng SQL policy/evidence với Agent, không gọi model; có giới hạn
 25/50/100/500 dòng và không tự query khi đổi bảng hoặc refresh.
@@ -174,8 +173,8 @@ Context input gồm `tables`. Query input gồm `tables`, `schema_revision`, `sq
 ngữ nghĩa đã bật (nguồn demo: order_count/revenue/quantity); inspect chỉ mô tả truy vấn dữ
 liệu, không tự gắn nhãn KPI. LLM không cung cấp credentials.
 
-MCP vẫn có hai tool CSV. Khi cấu hình nguồn live, thêm `list_source_tables`,
-`get_source_context`, `execute_source_sql` với schema output cụ thể. API/MCP dùng chung
+MCP công bố đúng ba tool `list_source_tables`, `get_source_context`, `execute_source_sql` với schema
+output cụ thể (hai tool CSV cũ đã gỡ). API/MCP dùng chung
 service. Không tự retry query khi mất transport vì query có thể đã ghi evidence.
 
 Tạo run trả 202. Một runner trong process API xử lý queued → running →
@@ -215,7 +214,7 @@ storage không làm crash chat. Refresh hoặc GET lỗi không tự gửi lại
 
 ## SQL và evidence
 
-Policy PostgreSQL riêng, không sửa policy DuckDB. Chỉ SELECT trên 1–4 bảng được đăng ký,
+Chỉ SELECT trên 1–4 bảng được đăng ký,
 INNER/LEFT JOIN theo FK đơn đã xác minh. Không self-join, cross join, CTE, subquery,
 window, union, ghi dữ liệu, khóa dòng, operator tùy biến, TABLESAMPLE/ONLY hoặc hàm ngoài allowlist. SELECT DISTINCT toàn
 hàng chưa được hỗ trợ; COUNT(DISTINCT ...) được kiểm tra riêng. Guard KPI kiểm tra
@@ -230,7 +229,7 @@ bao gồm mọi lần đọc metadata. Khóa nguồn dùng chung API/MCP **trên
 không phải quota toàn bộ PostgreSQL giữa các cài đặt riêng. Kết quả tối đa 500 dòng,
 mặc định 100, tối đa 2 MiB; quá byte trả lỗi, cắt dòng giữ truncated=true.
 
-Evidence file giữ nguyên dataset/version và checksum CSV/DuckDB. Evidence live gồm
+Evidence CSV lịch sử (trước khi gỡ luồng CSV) vẫn đọc được, giữ nguyên byte. Evidence live gồm
 source_id, schema_revision, semantic_version, SQL, thời điểm, rows/types/truncated,
 result_id/run_id và artifact_sha256. Hash được tính trên JSON canonical bỏ trường hash.
 Đọc lại evidence live kiểm tra kind/schema/hash; không thể bỏ kind để vượt kiểm tra.
@@ -256,7 +255,7 @@ INSIGHTAGENT_LLM_MODEL=openai/gpt-oss-20b   # bỏ trống để dùng model m�
 - **Key:** đặt trong `.secrets/groq_api_key` (một dòng, quyền 600;
   `.secrets/` đã gitignore). Có thể trỏ file khác bằng `INSIGHTAGENT_LLM_API_KEY_FILE`; Compose
   mount key thành Docker secret `/run/secrets/groq_api_key`. Key chỉ được đọc ở composition root
-  (`bootstrap.model_factory_from_settings`), ở lượt chat đầu tiên: API vẫn phục vụ CSV/xem dữ liệu
+  (`bootstrap.model_factory_from_settings`), ở lượt chat đầu tiên: API vẫn phục vụ xem dữ liệu
   khi chưa có key, còn lượt chat báo `LLM_CONFIG`. Runner che key khỏi log. Đặt
   `INSIGHTAGENT_LLM_PROVIDER` khác `groq` (vd. `ollama` cũ) bị từ chối để không âm thầm gửi câu
   hỏi lên cloud.
@@ -297,21 +296,12 @@ người dùng khác.
   time, interval và bytea, nên cả kết quả (kể cả "Đọc dữ liệu") thất bại thay vì hiển thị.
 - **Bảng rất rộng:** xem trước dữ liệu liệt kê tường minh mọi cột (vì `SELECT *` bị
   chặn). Khoảng 200 cột trở lên sẽ vượt giới hạn 4.000 ký tự SQL.
-- **Rebuild version đã xác minh:** `rebuild_verified_version` băm snapshot rồi đọc lại
-  file để ingest mà không so lại hash của bản copy. File bị sửa giữa hai lần đọc sẽ tạo
-  version từ bytes chưa xác minh.
-- **Mã HTTP khi upload:** 413/422 được suy từ nội dung message của `DatasetError`, chưa
-  có mã lỗi ổn định.
-- **Lỗi DuckDB thô qua HTTP:** lỗi nạp CSV và lỗi query file trả nguyên message DuckDB
-  (có thể chứa đường dẫn lưu trữ và nội dung dòng). MCP đã ẩn các lỗi này.
 
 ## Kiểm chứng và đánh giá
 
 ```bash
 timeout -k 2s 120s .venv/bin/python -m unittest discover -s backend/tests/unit -t backend -v
 timeout -k 2s 120s .venv/bin/python -m unittest discover -s backend/tests/contracts -t backend -v
-.venv/bin/python evaluation/run_baseline.py
-timeout -k 2s 75s .venv/bin/python evaluation/run_mcp_baseline.py
 INSIGHTAGENT_TEST_SOURCES=/tmp/insightagent-demo-v0/sources.json \
   timeout -k 2s 120s .venv/bin/python -m unittest discover -s backend/tests/integration -t backend -v
 ```
@@ -330,8 +320,7 @@ của checkout. Kiểm wheel/packaged migration từ thư mục ngoài repositor
 .venv/bin/python scripts/check_backend_distribution.py
 ```
 
-Script chỉ dùng SQLite/storage tạm và fixture CSV nhỏ; không truy cập PostgreSQL
-hoặc model. Khi viết script mới, lấy service từ `create_services(root)` rồi đóng
+Script chỉ dùng SQLite/storage tạm; không truy cập PostgreSQL hoặc model. Khi viết script mới, lấy service từ `create_services(root)` rồi đóng
 bundle, không gọi constructor cũ có startup I/O. Xem [hướng dẫn bootstrap](development.md#bootstrap-và-dependency-injection).
 
 Tạo thêm hai demo với `--variant 1` và `--variant 2` trong thư mục riêng rồi đánh giá:

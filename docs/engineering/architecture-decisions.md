@@ -46,6 +46,10 @@ Xem [hợp đồng và hướng dẫn MCP](mcp-tools.md) để chạy và nghi�
 
 ## Một luồng database và semantic layer — 25/11/2026
 
+Trạng thái: đã triển khai P1–P4 ngày 25/11/2026 (semantic layer, warehouse/CLI nạp, hợp đồng Olist, gỡ
+luồng CSV và module EDA). Metadata dataset CSV cũ được lưu trữ ở bảng `legacy_csv_*` của catalog
+(migration `0004`); evidence CSV lịch sử vẫn đọc được.
+
 - Bỏ luồng CSV (upload → DuckDB → người dùng tự viết SQL). Dữ liệu được nạp vào PostgreSQL
   "warehouse" bằng pipeline quản trị (CLI ELT: `raw` nguyên văn → `core` có kiểu/PK/FK → kiểm chất
   lượng, ghi lineage SHA-256 file nguồn). Người dùng cuối chỉ hỏi đáp qua Agent trên nguồn database.

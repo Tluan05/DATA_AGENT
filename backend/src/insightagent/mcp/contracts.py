@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field, model_validator
 from insightagent.domain.models import StrictModel
 
 # SDK dùng type hint công bố schema; giữ strict int để không nhận chuỗi số âm thầm.
-Version = Annotated[int, Field(ge=1, strict=True)]
 RowLimit = Annotated[int, Field(ge=1, le=500, strict=True)]
 SQL = Annotated[str, Field(min_length=1, max_length=4000)]
 # Tập bảng nguồn live được chọn cho một lượt; giới hạn khớp kiểm tra phạm vi ở service.
@@ -39,7 +38,7 @@ class _ToolEnvelope(StrictModel):
         return self
 
 
-# Phản hồi chung cho hai tool file, kèm call_id để đối chiếu log; data tùy theo từng tool.
+# Envelope chung client dùng để đọc phản hồi mọi tool (data dạng dict), kèm call_id để đối chiếu log.
 class ToolResponse(_ToolEnvelope):
     data: dict[str, Any] | None = None
 

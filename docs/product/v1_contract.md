@@ -1,10 +1,10 @@
 # Hợp đồng sản phẩm V1 và trạng thái triển khai
 
-**Tên sản phẩm:** InsightAgent. **Người dùng V1:** một người phân tích dữ liệu bán hàng trên máy local. **Mục tiêu V1:** tải CSV, xem hồ sơ chất lượng, đặt câu hỏi bằng ngôn ngữ tự nhiên trên dataset đã đăng ký và nhận câu trả lời gắn với bằng chứng truy vấn. Online Retail II là bộ demo; fixture 24 dòng là dữ liệu giả lập dùng để kiểm chứng phép tính.
+**Tên sản phẩm:** InsightAgent. **Người dùng V1:** một người phân tích dữ liệu bán hàng trên máy local. **Mục tiêu V1:** dữ liệu được nạp vào warehouse PostgreSQL bằng pipeline quản trị có kiểm chất lượng và lineage; người dùng hỏi bằng tiếng Việt trên nguồn có hợp đồng ngữ nghĩa và nhận câu trả lời gắn với bằng chứng truy vấn. Olist là dữ liệu thật đầu tiên; nguồn `retail` giả lập dùng cho test/benchmark có đáp án chuẩn.
 
-**Trạng thái hiện tại (03/11/2026): bản triển khai 0.3 đang nghiệm thu.** Giữ nền tảng CSV 0.2; bổ sung nguồn PostgreSQL demo, khám phá schema/PK/FK, policy JOIN có giới hạn, evidence live, workflow LangGraph/Ollama local, run và giao diện chat. Chất lượng `qwen3:4b` phải được đo riêng; chưa tuyên bố đạt V1 chỉ vì code/tests hoạt động. Xem [hướng dẫn live](../engineering/live-database.md).
+**Trạng thái hiện tại (25/11/2026): bản 0.4, một luồng database, đang nghiệm thu.** Luồng CSV (upload → DuckDB → SQL tự viết) và module EDA Online Retail II đã gỡ; chỉ còn warehouse PostgreSQL (CLI `insightagent-load`), semantic layer theo nguồn và Agent LangGraph/Groq. KPI Olist chưa phê duyệt nên Agent chỉ đọc/đếm/nhóm và hỏi lại câu KPI. Chưa tuyên bố đạt V1 chỉ vì code/tests hoạt động. Xem [kế hoạch hợp nhất database](ke_hoach_hop_nhat_database.md), [warehouse](../engineering/warehouse.md) và [hướng dẫn live](../engineering/live-database.md).
 
-**Mốc lịch sử 21/10/2026:** Có frontend SQL cơ bản và MCP local stdio với hai tool context/SQL, chưa có Agent tại mốc đó. Bản hiện tại bổ sung ba tool nguồn live khi cấu hình nguồn. Xem [hợp đồng MCP](../engineering/mcp-tools.md).
+**Mốc lịch sử 21/10/2026:** Có frontend SQL cơ bản và MCP local stdio với hai tool CSV context/SQL, chưa có Agent tại mốc đó. Bản hiện tại chỉ còn ba tool nguồn database. Xem [hợp đồng MCP](../engineering/mcp-tools.md).
 
 **Cập nhật 05/11/2026:** bổ sung tab xem bảng/schema PostgreSQL trực tiếp, batch 100 dòng
 giả lập có kiểm chứng và chế độ demo volume riêng để giữ dữ liệu qua stop/start.
@@ -25,7 +25,7 @@ Lần đo v13 đã khóa: workflow đúng 36/60 case lịch sử, nhưng chỉ 2
 grouping sau benchmark có regression riêng, chưa được gán lại điểm toàn suite;
 xem [báo cáo cải tiến và kiểm chứng](../reports/cai_tien_2026-11-06.md).
 
-## Luồng đã triển khai ở bản 0.2
+## Lịch sử triển khai (bản 0.2–0.3)
 
 **Tổ chức module 06/11/2026:** runtime nằm trong `backend/src/insightagent/`, chia
 API/services/Agent/MCP/database/evidence/domain/core/analysis; bootstrap quản lý
@@ -55,6 +55,8 @@ câu hỏi hệ thống, prompt injection) và chỉ số đánh giá kèm kho�
 không trả sai số liệu nào (16/16), độ phủ 52%; chưa đạt mục tiêu 80%. Xem
 [báo cáo đánh giá](../reports/danh_gia_llm_api_2026-11-25.md).
 
+Luồng CSV của bản 0.2 (đã gỡ ngày 25/11/2026; mô tả giữ lại làm lịch sử):
+
 1. Tải CSV UTF-8 có header, tối đa 128 MiB và 100 cột. Server tạo `dataset_id`, lưu file dưới đường dẫn do server cấp và ghi SHA-256. Tên cột được chuẩn hóa; tên trùng sau chuẩn hóa hoặc record lệch số ô bị từ chối.
 2. Mỗi lần tải thêm vào cùng dataset tạo một version mới. Metadata nằm trong SQLite khi chạy local hoặc PostgreSQL khi chạy Compose; dữ liệu phân tích của mỗi version nằm trong DuckDB riêng. File nguồn được giữ nguyên byte.
 3. Truy vấn V1 chỉ nhận một `SELECT` trên bảng `records`, không có JOIN, CTE, subquery, lệnh ghi hay hàm đọc file/network. Kết quả trả tối đa 500 dòng, mặc định 100, payload/evidence tối đa 2 MiB; vượt byte trả lỗi, không cắt ô. Có `result_id`, `dataset_version` và hash nguồn. Evidence JSON được lưu trên máy local.
@@ -62,10 +64,11 @@ không trả sai số liệu nào (16/16), độ phủ 52%; chưa đạt mục t
 ## Quyết định nghiệp vụ còn mở
 
 - `Quantity * Price` của Online Retail II chưa được phê duyệt là doanh thu thuần. Chính sách hủy/hoàn, thuế, giảm giá, giá vốn, múi giờ và kỳ đầy đủ vẫn chờ xác nhận. Pipeline cũ giữ `business_approved=false` và KPI thật `NOT_READY`.
-- Bộ [20 câu hỏi tham chiếu](../../evaluation/questions.json) chỉ áp dụng cho fixture giả lập: 18 câu SQL viết trước, một câu làm rõ kỳ và một câu thiếu trường khách hàng. Nó không đo Agent. Bộ live riêng có 60 case/3 biến thể, evaluator chạy model thật và lưu lỗi; mục tiêu chất lượng chưa phải thành tích.
+- KPI Olist (đơn hợp lệ, doanh thu, phí vận chuyển, số khách hàng thật...) chờ phê duyệt theo mục 5 của [kế hoạch hợp nhất database](ke_hoach_hop_nhat_database.md); đến lúc đó `business_approved=false`.
+- Bộ câu hỏi live (60 case/3 biến thể, coverage, release) chạy trên nguồn demo giả lập; bộ câu hỏi Olist có đáp án độc lập là giai đoạn P5. Mục tiêu chất lượng chưa phải thành tích. (Bộ 20 câu SQL tham chiếu của fixture CSV đã gỡ cùng luồng CSV.)
 - Chưa có xác thực người dùng hoặc phân quyền nhiều người; API chỉ bind localhost. Không mở API này ra Internet.
 
-## Tiêu chí nghiệm thu bản 0.2
+## Tiêu chí nghiệm thu bản 0.2 (lịch sử, luồng CSV đã gỡ)
 
 - File hợp lệ tải lên, profile đúng số dòng/cột/thiếu/trùng; file lỗi không có version `ready`.
 - Hai file cùng tên tạo hai dataset khác nhau; version mới không ghi đè version cũ.
@@ -74,7 +77,7 @@ không trả sai số liệu nào (16/16), độ phủ 52%; chưa đạt mục t
 
 ## Đường tới V1
 
-1. Chốt schema ngữ nghĩa và các phép tính được phép cho fixture; với Online Retail II, giữ KPI doanh thu/hoàn hủy `PENDING` đến khi có quyết định nghiệp vụ.
-2. Bổ sung luồng nhận câu hỏi, hỏi lại khi thiếu ngữ cảnh, sinh hoặc chọn SQL, chạy qua policy hiện có và tạo câu trả lời chỉ từ evidence. Ghi phiên bản prompt/model và lỗi từng bước.
-3. Chạy 20 câu hỏi tham chiếu theo đường đi của Agent, đo đúng/sai và phân tích lỗi; mở rộng bộ câu hỏi trước khi coi V1 đạt chất lượng.
+1. Phê duyệt định nghĩa KPI Olist (mục 5 của kế hoạch hợp nhất database) rồi bật KPI trong hợp đồng `olist`; Online Retail II nạp qua warehouse khi KPI của bộ này được quyết định.
+2. Sửa các phát hiện review của hợp đồng Olist và xây bộ câu hỏi Olist có đáp án tính độc lập từ file gốc, gồm phần câu hỏi người dùng tự viết và khóa hash trước khi chạy.
+3. Đo đúng/sai theo đường đi của Agent, phân tích lỗi; mở rộng bộ câu hỏi trước khi coi V1 đạt chất lượng.
 4. Thêm giao diện dùng được và kiểm soát quyền/tài nguyên trước khi mở cho người dùng khác hoặc triển khai công khai.

@@ -8,11 +8,9 @@ from insightagent.core.settings import (LLMSettings, load_dotenv, data_dir_from_
 from insightagent.database.catalog import Catalog
 from insightagent.database.catalog.repositories.runs import RunRepository
 from insightagent.database.config import SourceConfig
-from insightagent.database.duckdb.ingestion import MAX_UPLOAD_BYTES
 from insightagent.evidence.store import EvidenceStore
 from insightagent.agent.providers.groq import GroqModel
 from insightagent.domain.errors import LiveError
-from insightagent.services.datasets import DatasetService
 from insightagent.services.source_queries import SourceService
 from insightagent.services.source_registry import load_sources
 
@@ -22,7 +20,6 @@ class ServiceBundle:
     """Sở hữu pool catalog của process; worker/model/runtime do caller quản lý riêng."""
     root: Path
     catalog: Catalog
-    datasets: DatasetService
     sources: SourceService
     evidence: EvidenceStore
     run_repository: RunRepository
@@ -40,7 +37,7 @@ class ServiceBundle:
 
 def create_services(data_root: Path | None = None, database_url: str | URL | None = None, *,
                     sources_config: Path | None = None, catalog_config: Path | None = None,
-                    max_upload_bytes: int = MAX_UPLOAD_BYTES, source_timeout_ms: int = 5000,
+                    source_timeout_ms: int = 5000,
                     source_byte_limit: int = 2 * 1024 * 1024,
                     configs: list[SourceConfig] | None = None) -> ServiceBundle:
     """Explicit root không đọc .env mặc định hoặc nguồn thật từ ambient environment.
@@ -67,11 +64,10 @@ def create_services(data_root: Path | None = None, database_url: str | URL | Non
     try:
         catalog.initialize()
         evidence = EvidenceStore(root)
-        datasets = DatasetService(root, catalog, evidence=evidence, max_upload_bytes=max_upload_bytes)
         sources = SourceService(root, catalog, configured, timeout_ms=source_timeout_ms,
                                 byte_limit=source_byte_limit, evidence=evidence)
         sources.register()
-        return ServiceBundle(root, catalog, datasets, sources, evidence,
+        return ServiceBundle(root, catalog, sources, evidence,
                              RunRepository(catalog.engine), sources_config)
     except BaseException:
         catalog.engine.dispose()
@@ -82,7 +78,7 @@ def model_factory_from_settings(settings: LLMSettings, *, seed: int | None = Non
     """Trả hàm tạo model Groq cho mỗi run; đây là nơi duy nhất đọc API key.
 
     Key được đọc ở lần tạo model đầu tiên rồi giữ trong closure: API vẫn khởi động và phục vụ
-    CSV/xem dữ liệu khi chưa có key, còn lượt chat báo `LLM_CONFIG` rõ ràng thay vì lỗi chung.
+    xem dữ liệu nguồn khi chưa có key, còn lượt chat báo `LLM_CONFIG` rõ ràng thay vì lỗi chung.
     `agent/` chỉ nhận key qua constructor, không chạm file hay biến môi trường.
     """
     cached: dict[str, str] = {}

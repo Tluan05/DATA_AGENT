@@ -204,7 +204,7 @@ class CheckRun:
                         process.stdout.close()
                 if any(case["status"] != "passed" for case in self.cases if case["stage"] == name) and stage["status"] not in {"interrupted", "environment_error"}:
                     stage["status"] = "failed"
-                if name in {"unit", "contracts", "postgres", "frontend-tests", "model-smoke", "browser", "csv-baseline", "mcp-baseline", "benchmark"} and not stage["case_count"] and stage["status"] == "passed":
+                if name in {"unit", "contracts", "postgres", "frontend-tests", "model-smoke", "browser", "benchmark"} and not stage["case_count"] and stage["status"] == "passed":
                     stage.update(status="failed", error_type="MissingTestReport")
                 if name in {"model-smoke", "browser"} and stage["status"] == "passed" and stage["case_count"] != 6:
                     stage.update(status="failed", error_type="IncompleteSmokeSuite")
@@ -235,8 +235,6 @@ def execute(args: argparse.Namespace, run: CheckRun) -> None:
                 if args.profile == "quick":
                     return
                 run.command("contracts", [py, "scripts/checks/unittest_report.py", "contracts"])
-                run.command("csv-baseline", [py, "evaluation/run_baseline.py", "--report-events"])
-                run.command("mcp-baseline", [py, "evaluation/run_mcp_baseline.py", "--report-events"])
                 run.command("dependencies", [py, "-m", "pip", "check"])
                 run.command("wheel", [py, "scripts/check_backend_distribution.py"], timeout=240)
                 run.command("frontend-build", ["npm", "run", "build"], cwd=ROOT / "frontend")

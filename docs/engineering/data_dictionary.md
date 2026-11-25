@@ -50,8 +50,7 @@ Xác nhận ngữ nghĩa và nguồn gốc dữ liệu, rà các dấu hiệu b�
 
 ## Điểm đọc kết quả
 
-[Notebook EDA](../../notebooks/01_data_profile.ipynb) hiển thị bảng mô tả. Hợp đồng KPI và kiểm chứng phép tính được tạo bởi `backend/src/insightagent/analysis/` và lưu tại `outputs/analysis/` sau khi chạy `insightagent-analyze` hoặc module canonical `insightagent.analysis.pipeline`. Trạng thái và giới hạn hiện tại được giải thích trong [báo cáo](../reports/analysis_report.md).
-
-Việc chuyển source sang `backend/` không đổi đường dẫn/bytes raw data hoặc
-artifact cũ. Hàm kiểm SHA-256 dùng chung ở `backend/src/insightagent/core/hashing.py`;
-hash chỉ kiểm integrity theo evidence/catalog, không xác nhận ngữ nghĩa nghiệp vụ.
+Notebook EDA và module `analysis/` (CLI `insightagent-analyze`) đã gỡ ngày 25/11/2026 cùng luồng CSV;
+kết quả EDA đã ghi trong [báo cáo](../reports/analysis_report.md) và `outputs/analysis/` lịch sử vẫn giữ.
+Khi làm Online Retail II, dữ liệu sẽ được nạp vào warehouse PostgreSQL qua spec có ghim SHA-256 như Olist
+(xem [warehouse](warehouse.md)); raw file trong `data/` giữ nguyên byte.

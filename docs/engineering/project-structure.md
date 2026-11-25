@@ -1,7 +1,7 @@
 # Cấu trúc sản phẩm và ranh giới module
 
-Cập nhật 06/11/2026. InsightAgent dùng một Python package và một backend local,
-có MCP server stdio và worker truy vấn cách ly. `backend/` chứa phần chạy phía
+Cập nhật 25/11/2026 (một luồng database: luồng CSV/DuckDB và module EDA đã gỡ). InsightAgent dùng một
+Python package và một backend local, có MCP server stdio và worker truy vấn cách ly. `backend/` chứa phần chạy phía
 server, bao gồm API, Agent, MCP và các thành phần làm việc với database.
 
 ```text
@@ -10,7 +10,7 @@ DA_agent/
 │   ├── src/insightagent/
 │   │   ├── bootstrap.py             # Tạo dependency và quản lý startup
 │   │   ├── api/                     # App, schemas, dependencies, routes HTTP
-│   │   ├── services/                # Dataset, nguồn, schema, query, run
+│   │   ├── services/                # Registry nguồn, schema, query, run
 │   │   ├── agent/                   # Workflow, state, ports, prompts, answers
 │   │   │   ├── planning/            # Models, grammar, grounding, compiler, context
 │   │   │   └── providers/           # Adapter Groq
@@ -18,36 +18,31 @@ DA_agent/
 │   │   ├── database/
 │   │   │   ├── catalog/             # Connection, schema, repositories, migrations
 │   │   │   ├── postgres/            # Metadata, policy, executor, worker nguồn live
-│   │   │   ├── warehouse/           # Spec bộ dữ liệu (Olist), loader ELT, CLI insightagent-load
-│   │   │   └── duckdb/              # CSV ingest, integrity, policy, executor, worker
+│   │   │   └── warehouse/           # Spec bộ dữ liệu (Olist), loader ELT, CLI insightagent-load
 │   │   ├── evidence/                # Store và validation artifact
 │   │   ├── semantic/                # Hợp đồng ngữ nghĩa đóng gói (contracts/*.toml) và loader
 │   │   ├── domain/                  # DTO công khai, hợp đồng ngữ nghĩa (semantics.py) và lỗi nghiệp vụ
-│   │   ├── core/                    # Settings, paths, hash, JSON, clock
-│   │   └── analysis/                # EDA, pipeline và KPI tham chiếu
+│   │   └── core/                    # Settings, paths, JSON, clock
 │   ├── tests/
 │   │   ├── unit/
 │   │   ├── contracts/               # HTTP/MCP/lifecycle, cần IPC local
 │   │   ├── integration/             # PostgreSQL riêng, cấu hình tường minh
 │   │   └── helpers/                 # Factory storage tạm và model/tool giả
-│   └── scripts/                    # Chạy API/EDA, demo DB, seed, verify, smoke, benchmark
+│   └── scripts/                    # Chạy API, demo DB, cấu hình nguồn warehouse, seed, verify, smoke
 ├── frontend/
 ├── evaluation/                     # Oracle, scoring, source verifier, benchmark
 ├── scripts/                        # Setup, runner/check adapters và kiểm wheel toàn repository
-├── fixtures/
-├── notebooks/
 ├── docs/
 ├── pyproject.toml                  # Package discovery trong backend/src
 ├── requirements.txt                # Một danh sách runtime dependencies
-├── requirements-dev.txt            # Editable, test/notebook, công cụ build
+├── requirements-dev.txt            # Editable, test, công cụ build
 ├── Dockerfile
 ├── compose.yaml
 └── alembic.ini
 ```
 
-`sql_worker.py`, `live_worker.py` và `mcp_server/server.py` trong package chỉ còn
-launcher tương thích. Implementation nằm trong `database/*/worker.py` và
-`mcp/server.py`. Launcher chuyển tiếp `main`, không sao chép nghiệp vụ.
+`live_worker.py` và `mcp_server/server.py` trong package chỉ còn launcher tương thích. Implementation
+nằm trong `database/postgres/worker.py` và `mcp/server.py`. Launcher chuyển tiếp `main`, không sao chép nghiệp vụ.
 
 ## Luồng và quy tắc phụ thuộc
 
@@ -106,18 +101,17 @@ truyền cấu hình và đường dẫn tuyệt đối tường minh.
 
 | Thành phần DB | Nội dung |
 | --- | --- |
-| Catalog SQLite/PostgreSQL | Dataset/version, nguồn, conversation/run/message/trace |
-| PostgreSQL nguồn `retail_demo` | Bốn bảng bán hàng và dữ liệu đã commit |
-| DuckDB theo version | Bản phân tích của snapshot CSV đã xác minh |
+| Catalog SQLite/PostgreSQL | Nguồn, conversation/run/message/trace; bảng `legacy_csv_*` lưu trữ metadata CSV cũ |
+| Warehouse PostgreSQL (`warehouse`) | Olist: `raw_olist`, `olist` (bảng có kiểu), `meta` (lineage, kiểm chất lượng) |
+| PostgreSQL nguồn `retail_demo` | Bốn bảng bán hàng giả lập cho test/benchmark |
 
 `database/` chỉ chứa mã nguồn. Dữ liệu, `var/`, `outputs/`, secrets và volume giữ
 vị trí/chính sách ignore cũ, không đưa vào package. README gốc tiếp tục rỗng.
 
 ## Chạy và kiểm chứng
 
-Giữ `insightagent-analyze`, `insightagent-mcp`, `insightagent.api:create_app` và
-launcher MCP/worker cũ. Module canonical: `insightagent.analysis.pipeline` và
-`insightagent.mcp.server`. Các lệnh bên dưới chạy từ gốc repository.
+Giữ `insightagent-mcp`, `insightagent-load`, `insightagent.api:create_app` và launcher MCP/worker cũ.
+Module canonical: `insightagent.mcp.server` và `insightagent.database.warehouse.cli`. Các lệnh bên dưới chạy từ gốc repository.
 
 ```bash
 .venv/bin/python -m pip install -r requirements-dev.txt
@@ -149,12 +143,13 @@ cài editable. Không thêm bản sao/wrapper ở root:
 
 | Vị trí | File và trách nhiệm |
 | --- | --- |
-| `backend/scripts/` | `run_live_api.py`, `run_analysis.py`: chạy API/EDA bằng cấu hình tường minh |
+| `backend/scripts/` | `run_live_api.py`: chạy API bằng cấu hình nguồn/storage tường minh |
+| `backend/scripts/` | `warehouse_source.py`: tạo `sources.json` cho nguồn Olist (ghim hợp đồng, bật lineage) |
 | `backend/scripts/` | `demo_database.py`, `seed_retail_samples.py`, `verify_retail_samples.py`: vòng đời demo và kiểm chứng dữ liệu mẫu |
-| `backend/scripts/` | `smoke_local_agent.py`, `benchmark_ingestion.py`: kiểm luồng Agent thật và đo ingest theo yêu cầu |
+| `backend/scripts/` | `smoke_local_agent.py`: kiểm luồng Agent thật theo yêu cầu |
 | `scripts/` | `run_checks.py`, `checks/`: điều phối kiểm chứng toàn repository và báo cáo; xem [hướng dẫn](testing.md) |
 | `scripts/` | `setup_env.py`: chuẩn bị cấu hình Compose của repository |
-| `scripts/` | `check_backend_distribution.py`: build/cài wheel ngoài checkout, dùng metadata/fixtures chung |
+| `scripts/` | `check_backend_distribution.py`: build/cài wheel ngoài checkout |
 
 Ví dụ xem tùy chọn mà không khởi động API, model hoặc database:
 
@@ -166,12 +161,10 @@ Ví dụ xem tùy chọn mà không khởi động API, model hoặc database:
 CI và tests dùng đường dẫn mới. Các câu lệnh trong báo cáo lịch sử giữ vị trí
 tại mốc đã ghi; hướng dẫn chạy hiện tại nằm trong `docs/engineering/`.
 
-Frontend giữ mã theo feature; `src/lib/types.ts` chứa kiểu ô dữ liệu dùng chung,
-`src/features/live/types.ts` chứa hợp đồng evidence live. `DataTable` không cần
-import kiểu từ feature CSV. TypeScript kiểm cả import/parameter không dùng.
+Frontend chỉ còn feature `live` (chọn nguồn, chat, xem dữ liệu); `src/lib/types.ts` chứa kiểu ô dữ liệu,
+`src/features/live/types.ts` chứa hợp đồng evidence. TypeScript kiểm cả import/parameter không dùng.
 
 `evaluation/` giữ oracle/scoring riêng, không được đóng vào wheel runtime.
-`fixtures/` dùng chung cho tests/analysis/benchmark; `notebooks/` trình bày EDA.
 Pyproject, requirements, Docker/Compose, CI và Alembic config vẫn ở root vì phục
 vụ cả workspace/package. Báo cáo hạn chế bản 0.2 trước đây tên `fiixloi.md` đã
 chuyển về [reports/han_che_2026-10-28.md](../reports/han_che_2026-10-28.md); nội dung

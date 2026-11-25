@@ -5,7 +5,5 @@
 setuptools==84.2.1
 wheel==0.48.0
 
-# Notebook và kiểm thử API
-jupyterlab==4.6.4
-ipykernel==6.31.0
+# Kiểm thử API
 httpx==0.28.1

@@ -1,10 +1,12 @@
-"""Smoke test HTTP cho luồng upload → profile → query → evidence."""
+"""Smoke test HTTP: health, không còn route CSV, evidence CSV lịch sử vẫn đọc được."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 import socket
 from unittest.mock import patch
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -36,36 +38,22 @@ class ApiTests(unittest.TestCase):
                 with TestClient(create_app(Path(directory))) as client:
                     self.assertEqual(client.get("/health").status_code, 200)
 
-    # Chạy luồng HTTP: từ chối CSV lỗi, upload CSV đúng, đọc profile, query và đọc evidence.
-    # Đối chiếu tổng số dòng và kiểm tra lệnh DROP TABLE bị API từ chối.
-    def test_vertical_slice_and_invalid_upload(self):
+    # Luồng CSV đã gỡ: route upload/query không còn; artifact evidence CSV cũ trong storage vẫn đọc được
+    # qua /results (không sửa, không backfill), còn nguồn database liệt kê qua /sources.
+    def test_csv_routes_are_gone_but_historical_evidence_is_readable(self):
         with TemporaryDirectory() as directory:
-            with TestClient(create_app(Path(directory))) as client:
+            root = Path(directory)
+            result_id = str(uuid4())
+            legacy = {"result_id": result_id, "dataset_id": str(uuid4()), "dataset_version": 1, "source_sha256": "a" * 64,
+                      "analytics_sha256": None, "sql": "SELECT COUNT(*) AS value FROM records", "columns": ["value"],
+                      "rows": [{"value": 2}], "truncated": False, "row_limit": 100, "created_at": "2026-11-01T00:00:00Z"}
+            (root / "results").mkdir(parents=True)
+            (root / "results" / f"{result_id}.json").write_text(json.dumps(legacy), encoding="utf-8")
+            with TestClient(create_app(root)) as client:
                 self.assertEqual(client.get("/health").json(), {"status": "ok"})
-                bad = client.post("/datasets", files={"file": ("bad.csv", b"a,b\n1\n", "text/csv")})
-                self.assertEqual(bad.status_code, 422)
-                uploaded = client.post(
-                    "/datasets",
-                    files={"file": ("sales.csv", b"order_id,amount\nO1,10\nO2,20\n", "text/csv")},
-                )
-                self.assertEqual(uploaded.status_code, 201)
-                item = uploaded.json()
-                dataset_id = item["dataset_id"]
-                profile = client.get(f"/datasets/{dataset_id}/versions/1").json()["profile"]
-                self.assertEqual(profile["row_count"], 2)
-                query = client.post(
-                    f"/datasets/{dataset_id}/versions/1/query",
-                    json={"sql": "SELECT COUNT(*) AS value FROM records"},
-                )
-                self.assertEqual(query.status_code, 200)
-                result = query.json()
-                self.assertEqual(result["rows"], [{"value": 2}])
-                self.assertEqual(client.get(f"/results/{result['result_id']}").json(), result)
-                denied = client.post(
-                    f"/datasets/{dataset_id}/versions/1/query",
-                    json={"sql": "DROP TABLE records"},
-                )
-                self.assertEqual(denied.status_code, 422)
+                self.assertEqual(client.get("/sources").json(), [])
+                self.assertEqual(client.post("/datasets", files={"file": ("a.csv", b"a\n1\n", "text/csv")}).status_code, 404)
+                self.assertEqual(client.get(f"/results/{result_id}").json(), legacy)
 
 
 if __name__ == "__main__":

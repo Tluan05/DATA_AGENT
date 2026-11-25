@@ -42,8 +42,8 @@ test("nguồn DB → hỏi → polling → evidence; refresh không POST lại",
   assert.equal(posts, 1);
 });
 
-// State nháp phải reset theo source_id, đồng thời chế độ CSV vẫn truy cập được.
-test("đổi nguồn tạo vùng hội thoại riêng; có đường vào CSV", async () => {
+// State nháp phải reset theo source_id; không còn chế độ phân tích CSV.
+test("đổi nguồn tạo vùng hội thoại riêng; không còn chế độ CSV", async () => {
   globalThis.fetch = async (input) => {
     const path = String(input);
     if (path === "/api/sources") return json([{ source_id: "a", name: "Nguồn A" }, { source_id: "b", name: "Nguồn B" }]);
@@ -60,6 +60,6 @@ test("đổi nguồn tạo vùng hội thoại riêng; có đường vào CSV", 
   await screen.findByText("b.products");
   assert.equal((screen.getByLabelText("Câu hỏi phân tích") as HTMLTextAreaElement).value, "");
   assert.equal(screen.queryByText("a.orders"), null);
-  await user.click(screen.getByRole("button", { name: "Phân tích CSV" }));
-  assert.ok(screen.getByLabelText("File CSV mới"));
+  assert.equal(screen.queryByRole("button", { name: "Phân tích CSV" }), null);
+  assert.equal(screen.queryByLabelText("File CSV mới"), null);
 });

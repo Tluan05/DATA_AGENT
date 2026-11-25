@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 import psycopg
-from tests.helpers.services import dataset_service as DatasetService
+from tests.helpers.services import service_bundle
 from insightagent.database.postgres.demo import apply_batch, apply_sample_batch_100
 from insightagent.database.postgres.adapter import read_connection
 from insightagent.domain.models import LiveError
@@ -32,13 +32,13 @@ class PostgresIntegrationTests(unittest.TestCase):
             self.fail("Chỉ cho phép PostgreSQL demo cô lập")
         self.temporary = TemporaryDirectory()
         self.root = Path(self.temporary.name)
-        self.dataset = DatasetService(self.root)
-        self.service = SourceService(self.root, self.dataset.catalog, [self.config])
+        self.bundle = service_bundle(self.root)
+        self.service = SourceService(self.root, self.bundle.catalog, [self.config])
         self.source_id = str(self.config.source_id)
 
     def tearDown(self):
-        if hasattr(self, "dataset"):
-            self.dataset.catalog.engine.dispose()
+        if hasattr(self, "bundle"):
+            self.bundle.close()
             self.temporary.cleanup()
 
     # Lấy revision mới trước mỗi query; test schema đổi tự truyền revision cũ khi cần.
@@ -78,7 +78,7 @@ class PostgresIntegrationTests(unittest.TestCase):
         result_file.write_text(json.dumps(body))
         with self.assertRaisesRegex(LiveError, "RESULT_CHANGED"):
             read_evidence(self.root, result.result_id)
-        limited = SourceService(self.root, self.dataset.catalog, [self.config], byte_limit=32)
+        limited = SourceService(self.root, self.bundle.catalog, [self.config], byte_limit=32)
         with self.assertRaisesRegex(LiveError, "RESULT_TOO_LARGE"):
             limited.execute(self.source_id, "SELECT id, name FROM retail.products", context.schema_revision, [t.name for t in context.tables])
 
@@ -146,7 +146,7 @@ class PostgresIntegrationTests(unittest.TestCase):
     def test_mcp_live_tools_and_evidence(self):
         async def scenario():
             async with connect(self.root, sources_config=self.config_path) as client:
-                self.assertEqual(len(client.tools), 5)
+                self.assertEqual(set(client.tools), {"list_source_tables", "get_source_context", "execute_source_sql"})
                 catalog = (await client.call("list_source_tables", {"source_id": self.source_id}))["data"]
                 context = (await client.call("get_source_context", {"source_id": self.source_id, "tables": catalog["tables"]}))["data"]
                 result = (await client.call("execute_source_sql", {"source_id": self.source_id, "tables": catalog["tables"],

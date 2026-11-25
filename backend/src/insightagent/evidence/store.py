@@ -1,4 +1,8 @@
-"""Evidence immutable: validation/read/publish, giữ tương thích artifact lịch sử."""
+"""Evidence immutable: validation/read/publish, giữ tương thích artifact lịch sử.
+
+Chỉ nguồn database còn ghi evidence mới; artifact CSV lịch sử (trước khi gỡ luồng CSV) vẫn đọc và kiểm
+được qua `read_evidence`, không bị sửa hay backfill.
+"""
 import json
 import os
 import tempfile
@@ -7,7 +11,7 @@ from uuid import UUID
 from insightagent.core.json import canonical_json, canonical_sha256
 from insightagent.domain.results import LiveResult
 from insightagent.evidence.validation import validate_evidence
-from insightagent.domain.errors import LiveError, QueryRejected
+from insightagent.domain.errors import LiveError
 
 
 # UUID cố định tên artifact; thiếu/đổi kind live không được rơi vào nhánh CSV.
@@ -90,13 +94,6 @@ class EvidenceStore:
         result = LiveResult.model_validate(content)
         self._write(result.result_id, json.dumps(content, ensure_ascii=False, indent=2))
         return result
-
-    def write_csv(self, content: dict, byte_limit: int) -> None:
-        # Giữ nguyên byte format CSV evidence cũ, kể cả newline cuối file.
-        serialized = json.dumps(content, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-        if len(serialized.encode("utf-8")) > byte_limit:
-            raise QueryRejected("RESULT_TOO_LARGE: Evidence vượt ngân sách byte; cần truy vấn gọn hơn.")
-        self._write(content["result_id"], serialized)
 
     def _write(self, identifier: str, serialized: str) -> None:
         """Publish đầy đủ và không ghi đè result cũ, kể cả khi hai writer trùng ID.

@@ -19,7 +19,7 @@ from insightagent.database.warehouse.spec import Column, DatasetSpec, DomainChec
 from insightagent.domain.errors import LiveError
 from insightagent.evidence.store import read_evidence
 from insightagent.services.source_registry import load_sources
-from tests.helpers.services import dataset_service, source_service
+from tests.helpers.services import service_bundle, source_service
 
 CUSTOMER_COLUMNS = ("customer_id", "zip_code")
 ORDER_COLUMNS = ("order_id", "customer_id", "status", "purchased_at", "amount")
@@ -136,9 +136,9 @@ class WarehouseLoaderIntegrationTests(unittest.TestCase):
                               tables=["customers", "orders"], warehouse_lineage=True)
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            datasets = dataset_service(root)
+            bundle = service_bundle(root)
             try:
-                service = source_service(root, datasets.catalog, [config])
+                service = source_service(root, bundle.catalog, [config])
                 source_id = str(config.source_id)
                 context = service.context(source_id)
                 result = service.execute(source_id, "SELECT COUNT(*) AS value FROM tiny.orders o", context.schema_revision,
@@ -154,7 +154,7 @@ class WarehouseLoaderIntegrationTests(unittest.TestCase):
                     service.execute(source_id, "SELECT COUNT(*) AS value FROM tiny.orders o", context.schema_revision,
                                     [table.name for table in context.tables], metric="row_count")
             finally:
-                datasets.catalog.engine.dispose()
+                bundle.close()
 
 
 if __name__ == "__main__":

@@ -1,19 +1,15 @@
 """Hồi quy binding catalog/storage và dependency thuần; không đọc .env thật."""
-from io import BytesIO
-import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from insightagent.bootstrap import create_services
 from insightagent.core.paths import workspace_root
 from insightagent.database.catalog.connection import resolve_catalog_url
 from insightagent.evidence.store import EvidenceStore
 from insightagent.mcp.client import connect
-from insightagent.services.datasets import DatasetService
-from insightagent.services.file_queries import execute_query
+from insightagent.services.source_queries import SourceService
 
 
 class RuntimeBindingTests(unittest.IsolatedAsyncioTestCase):
@@ -71,17 +67,10 @@ class RuntimeBindingTests(unittest.IsolatedAsyncioTestCase):
                      patch("pathlib.Path.cwd", return_value=foreign):
                     self.assertEqual(workspace_root(), checkout)
 
-    def test_default_evidence_dependency_is_pure_and_can_publish_csv_query(self):
-        """Không để thiếu dependency chỉ phát hiện sau khi worker SQL đã chạy thành công."""
+    def test_default_evidence_dependency_is_pure(self):
+        """SourceService tự tạo EvidenceStore khi không được inject, không tạo storage trước bootstrap."""
         with TemporaryDirectory() as directory:
             root = Path(directory) / "storage"
-            service = DatasetService(root, Mock())
+            service = SourceService(root, Mock(engine=Mock()), [])
             self.assertIsInstance(service.evidence, EvidenceStore)
             self.assertFalse(root.exists())
-            with create_services(root) as bundle:
-                service = DatasetService(root, bundle.catalog)
-                item = service.ingest(BytesIO(b"id\n001\n"), "test.csv")
-                with patch("insightagent.services.file_queries.run_query",
-                           return_value=json.dumps({"columns": ["id"], "values": [["001"]], "truncated": False})):
-                    result = execute_query(service, item["dataset_id"], 1, "SELECT id FROM records")
-                self.assertEqual(service.evidence.read(result["result_id"])["rows"], [{"id": "001"}])

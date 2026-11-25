@@ -8,25 +8,6 @@ class LiveError(ValueError):
         super().__init__(f"{code}: {message}")
 
 
-class QueryRejected(ValueError):
-    """Câu SQL nằm ngoài hợp đồng truy vấn đọc của V1."""
-
-
-class DatasetError(ValueError):
-    """Dữ liệu người dùng không đạt hợp đồng đầu vào."""
-
-
-class DatasetNotFound(KeyError):
-    """Dataset/version không tồn tại hoặc khác owner.
-
-    Lỗi riêng để API/MCP chỉ báo 404/DATASET_NOT_FOUND cho đúng trường hợp này, không
-    nuốt KeyError do lỗi lập trình. Kế thừa KeyError để caller cũ vẫn bắt được.
-    """
-    def __str__(self) -> str:
-        # KeyError mặc định bọc message trong nháy đơn; trả thông điệp gốc cho người đọc.
-        return str(self.args[0]) if self.args else ""
-
-
 class MCPConnectionError(RuntimeError):
     """Kết nối/transport lỗi; không tự gửi lại tool call."""
 

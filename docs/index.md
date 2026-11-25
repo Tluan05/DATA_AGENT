@@ -1,6 +1,6 @@
 # Tài liệu dự án
 
-Tài liệu được nhóm theo mục đích sử dụng. InsightAgent giữ nền tảng CSV 0.2 và đã bổ sung bản triển khai PostgreSQL/Agent local đang nghiệm thu chất lượng model. Xem [hướng dẫn nguồn live](engineering/live-database.md). KPI Online Retail II tiếp tục chờ xác nhận nghiệp vụ; báo cáo DataPilot là bằng chứng của giai đoạn EDA trước khi chuyển sang sản phẩm.
+Tài liệu được nhóm theo mục đích sử dụng. InsightAgent chạy một luồng database (25/11/2026): warehouse PostgreSQL nạp bằng CLI có kiểm chất lượng/lineage, semantic layer theo nguồn và Agent LangGraph/Groq; luồng CSV/DuckDB đã gỡ. Xem [warehouse và nạp Olist](engineering/warehouse.md) và [hướng dẫn nguồn live](engineering/live-database.md). KPI Online Retail II tiếp tục chờ xác nhận nghiệp vụ; báo cáo DataPilot là bằng chứng của giai đoạn EDA trước khi chuyển sang sản phẩm.
 
 | Nhóm | Tài liệu |
 | --- | --- |

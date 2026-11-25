@@ -50,7 +50,7 @@ class RunApiTests(unittest.TestCase):
                 self.assertNotIn("thinking", json.dumps(trace))
                 # Mô phỏng process chết sau commit run, trước lúc trả lời.
                 body["status"] = "running"
-                with app.state.dataset_service.catalog.engine.begin() as connection:
+                with app.state.services.catalog.engine.begin() as connection:
                     connection.execute(update(analysis_runs).where(analysis_runs.c.id == run_id).values(status="running", body_json=json.dumps(body)))
             replacement = create_app(root, sources_config=config, model_factory=FakeModel, client_factory=fake_client)
             with TestClient(replacement) as client:
@@ -77,7 +77,7 @@ class RunApiTests(unittest.TestCase):
                 identifier = client.post('/conversations', json={"source_id": SOURCE_ID}).json()['conversation_id']
                 self.assertEqual(client.get(f'/conversations/{identifier}').json()['source_id'], SOURCE_ID)
                 # UUID cố ý ngược thời gian để bắt lỗi CAST JSON của SQLite.
-                with app.state.dataset_service.catalog.engine.begin() as connection:
+                with app.state.services.catalog.engine.begin() as connection:
                     for run_id, month in [('zz-old', '01'), ('mm-mid', '02'), ('aa-new', '03')]:
                         body = {"run_id": run_id, "conversation_id": identifier, "source_id": SOURCE_ID,
                                 "status": "succeeded", "created_at": f'2026-{month}-01T00:00:00+00:00'}
@@ -125,7 +125,7 @@ class RunApiTests(unittest.TestCase):
             config.write_text(json.dumps([{"source_id": SOURCE_ID, "name": "test", "host": "127.0.0.1", "port": 1,
                 "database": "unused", "user": "unused", "password_file": str(root / 'unused.secret'), "tables": ["orders"]}]))
             app = create_app(root, sources_config=config, model_factory=FakeModel, client_factory=fake_client)
-            engine = app.state.dataset_service.catalog.engine
+            engine = app.state.services.catalog.engine
             @event.listens_for(engine, 'before_cursor_execute')
             def fail_trace_once(_connection, _cursor, statement, _parameters, _context, _executemany):
                 if statement.startswith('INSERT INTO tool_calls'):

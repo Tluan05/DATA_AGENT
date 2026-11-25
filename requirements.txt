@@ -1,14 +1,11 @@
-# API và tiếp nhận CSV
+# API
 fastapi==0.143.1
 starlette==0.52.1
 uvicorn==0.54.0
-python-multipart==0.0.32
 # Hợp đồng domain/API/MCP import trực tiếp, không dựa vào dependency gián tiếp
 pydantic==2.14.1
 
-# Phân tích dữ liệu và kiểm soát SQL
-pandas==2.3.3
-duckdb==1.5.6
+# Kiểm soát SQL
 sqlglot==29.0.1
 
 # Metadata, migration và PostgreSQL

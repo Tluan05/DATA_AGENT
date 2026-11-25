@@ -1,15 +1,9 @@
 """Hợp đồng HTTP; chỉ chứa dữ liệu công khai, không tạo service hoặc kết nối DB."""
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from insightagent.domain.models import StrictModel
-
-
-class QueryRequest(BaseModel):
-    """Giữ hợp đồng file cũ: đường dẫn và dataset version do route/server chọn."""
-    sql: str = Field(min_length=1, max_length=4000)
-    row_limit: int = Field(default=100, ge=1, le=500)
 
 
 class ContextRequest(StrictModel):

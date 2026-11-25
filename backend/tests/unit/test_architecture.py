@@ -67,13 +67,13 @@ class ArchitectureBoundariesTests(unittest.TestCase):
                                             "insightagent.services", "insightagent.bootstrap"))
 
     def test_agent_has_no_database_driver_or_secret_access(self):
-        self.assert_no_imports("agent", ("psycopg", "duckdb", "sqlite3", "sqlalchemy", "alembic",
+        self.assert_no_imports("agent", ("psycopg", "sqlite3", "sqlalchemy", "alembic",
                                          "secrets", "keyring", "getpass", "dotenv", "os", "pathlib", "io",
                                          "subprocess", "socket", "insightagent.services", "insightagent.semantic",
                                          "insightagent.core.settings", "insightagent.database.config",
                                          "insightagent.mcp", "insightagent.api"))
         violations = []
-        policies = {"insightagent.database.postgres.policy", "insightagent.database.duckdb.policy"}
+        policies = {"insightagent.database.postgres.policy"}
         file_or_environment_reads = {"open", "read_text", "read_bytes", "write_text", "write_bytes", "getenv"}
         for path in sorted((PACKAGE_ROOT / "agent").rglob("*.py")):
             for line, imported in imported_modules(path):
@@ -133,12 +133,10 @@ class CompositionContractsTests(unittest.TestCase):
         from insightagent.agent.providers.groq import GroqModel
         from insightagent.database.config import SourceConfig
         from insightagent.evidence.store import EvidenceStore
-        from insightagent.services.datasets import DatasetService
         from insightagent.services.source_queries import SourceService
         from insightagent.services.runs import RunService
 
         catalog = Mock()
-        catalog.datasets = Mock()
         catalog.engine = Mock()
         repository, models, clients = Mock(), Mock(), Mock()
         with TemporaryDirectory(prefix="insightagent-pure-constructors-") as directory:
@@ -149,17 +147,15 @@ class CompositionContractsTests(unittest.TestCase):
             with ExitStack() as patches:
                 for target in ("pathlib.Path.mkdir", "pathlib.Path.open", "pathlib.Path.read_text",
                                "pathlib.Path.read_bytes", "pathlib.Path.write_text", "pathlib.Path.write_bytes",
-                               "psycopg.connect", "duckdb.connect", "sqlalchemy.create_engine", "subprocess.Popen",
+                               "psycopg.connect", "sqlalchemy.create_engine", "subprocess.Popen",
                                "insightagent.core.settings.load_dotenv"):
                     patches.enter_context(patch(target, side_effect=AssertionError(f"Constructor làm I/O: {target}")))
                 evidence = EvidenceStore(root)
-                datasets = DatasetService(root, catalog, evidence=evidence)
                 sources = SourceService(root, catalog, [config], evidence=evidence)
                 runner = RunService(sources, repository=repository,
                                     model_factory=models, client_factory=clients)
                 LocalAgent(GroqModel("test-key"), Mock())
             self.assertFalse(root.exists(), "Constructor không được tạo storage trước bootstrap")
-            self.assertIs(datasets.catalog, catalog)
             self.assertIs(sources.catalog, catalog)
             self.assertIs(runner.repository, repository)
         self.assertEqual(catalog.mock_calls, [])
@@ -170,8 +166,7 @@ class CompositionContractsTests(unittest.TestCase):
         from insightagent.api import create_app
         from insightagent.api.app import create_app as canonical_factory
         self.assertIs(create_app, canonical_factory)
-        for legacy, canonical in (("insightagent.sql_worker", "insightagent.database.duckdb.worker"),
-                                  ("insightagent.live_worker", "insightagent.database.postgres.worker"),
+        for legacy, canonical in (("insightagent.live_worker", "insightagent.database.postgres.worker"),
                                   ("insightagent.mcp_server.server", "insightagent.mcp.server")):
             with self.subTest(legacy=legacy):
                 self.assertIs(importlib.import_module(legacy).main, importlib.import_module(canonical).main)

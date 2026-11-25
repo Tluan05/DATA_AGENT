@@ -10,7 +10,7 @@ from insightagent.core.settings import llm_settings_from_env
 from insightagent.domain.models import LiveError
 from insightagent.mcp.client import connect
 from insightagent.services.runs import RunService
-from insightagent.api.routes import conversations, datasets, health, results, sources
+from insightagent.api.routes import conversations, health, results, sources
 
 
 async def live_error(request: Request, exc: LiveError) -> JSONResponse:
@@ -28,7 +28,7 @@ def create_app(data_root: Path | None = None, database_url: str | None = None, *
     """
     bundle = create_services(data_root, database_url, sources_config=sources_config)
     # Composition dùng Groq theo INSIGHTAGENT_LLM_MODEL; RunService chỉ phụ thuộc factory/ports đã inject.
-    # Key đọc ở lượt chat đầu tiên nên API không cần key để phục vụ CSV/xem dữ liệu.
+    # Key đọc ở lượt chat đầu tiên nên API không cần key để phục vụ xem dữ liệu nguồn.
     models = model_factory or model_factory_from_settings(llm_settings_from_env())
     # Pin cả storage lẫn catalog đã bootstrap; process MCP có thể chạy từ cwd khác API.
     # URL chứa credential chỉ đi qua env riêng của child, không xuất hiện trong tool/prompt.
@@ -48,14 +48,13 @@ def create_app(data_root: Path | None = None, database_url: str | None = None, *
             await runs.close()
             bundle.close()
 
-    app = FastAPI(title="InsightAgent Dataset API", version="0.3.0", lifespan=lifespan)
-    # Giữ ba thuộc tính state cũ để integration/host dùng cùng instance đã bootstrap.
-    app.state.dataset_service = bundle.datasets
+    app = FastAPI(title="InsightAgent API", version="0.4.0", lifespan=lifespan)
+    # Integration/host dùng cùng instance đã bootstrap qua các thuộc tính state này.
     app.state.source_service = bundle.sources
     app.state.run_service = runs
     app.state.evidence_store = bundle.evidence
     app.state.services = bundle
     app.add_exception_handler(LiveError, live_error)
-    for router in (sources.router, conversations.router, health.router, datasets.router, results.router):
+    for router in (sources.router, conversations.router, health.router, results.router):
         app.include_router(router)
     return app

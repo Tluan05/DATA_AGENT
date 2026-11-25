@@ -24,48 +24,51 @@ class MigrationTests(unittest.TestCase):
                         connection.execute(text("INSERT INTO conversations VALUES ('orphan', 'missing', '{}', 'today')"))
                 catalog.engine.dispose()
 
+    def legacy_catalog(self, directory: str) -> str:
+        """Catalog ở revision 0001 (thời còn luồng CSV) với một dataset/version, không cần file dữ liệu."""
+        url = f"sqlite:///{directory}/catalog.sqlite3"
+        engine = create_engine(url)
+        config = Config()
+        config.set_main_option("script_location", str(files("insightagent.database.catalog").joinpath("migrations")))
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "0001")
+            connection.execute(text("INSERT INTO datasets VALUES ('legacy', 'local', 'old.csv', 'today')"))
+            connection.execute(text("""INSERT INTO dataset_versions
+                VALUES ('legacy', 1, 'source-hash', 10, 1, '[]', '{}', '/old.csv', '/old.duckdb', 'today')"""))
+        engine.dispose()
+        return url
+
+    def test_csv_catalog_is_archived_without_deleting_metadata(self):
+        """Gỡ luồng CSV: migration 0004 đổi tên bảng dataset sang `legacy_csv_*`, giữ nguyên dòng cũ."""
+        with TemporaryDirectory() as directory:
+            catalog = Catalog(self.legacy_catalog(directory))
+            catalog.initialize()
+            catalog.initialize()
+            with catalog.engine.connect() as connection:
+                tables = {row[0] for row in connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
+                self.assertFalse({"datasets", "dataset_versions"} & tables)
+                self.assertEqual(connection.execute(text("SELECT name FROM legacy_csv_datasets")).scalar(), "old.csv")
+                record = connection.execute(text("SELECT sha256, database_path, analytics_sha256 "
+                                                 "FROM legacy_csv_dataset_versions")).one()
+            self.assertEqual(tuple(record), ("source-hash", "/old.duckdb", None))
+            catalog.engine.dispose()
+
     def test_orphan_legacy_catalog_fails_without_deleting_metadata(self):
         with TemporaryDirectory() as directory:
-            url = f"sqlite:///{directory}/catalog.sqlite3"
+            url = self.legacy_catalog(directory)
             engine = create_engine(url)
-            config = Config()
-            config.set_main_option("script_location", str(files("insightagent.database.catalog").joinpath("migrations")))
             with engine.begin() as connection:
                 # SQLite cũ chưa bật FK có thể chứa orphan; kiểm tra phải dừng thay vì tự sửa.
-                config.attributes["connection"] = connection
-                command.upgrade(config, "0001")
-                connection.execute(text("""INSERT INTO dataset_versions
-                    VALUES ('orphan', 1, 'source-hash', 10, 1, '[]', '{}', '/old.csv', '/old.duckdb', 'today')"""))
+                connection.execute(text("DELETE FROM datasets"))
             engine.dispose()
             catalog = Catalog(url)
             with self.assertRaisesRegex(RuntimeError, "CATALOG_INTEGRITY"):
                 catalog.initialize()
             with catalog.engine.connect() as connection:
-                self.assertEqual(connection.execute(text("SELECT dataset_id FROM dataset_versions")).scalar(), "orphan")
-            catalog.engine.dispose()
-
-    def test_upgrade_preserves_legacy_version_as_unverified(self):
-        with TemporaryDirectory() as directory:
-            url = f"sqlite:///{directory}/catalog.sqlite3"
-            engine = create_engine(url)
-            config = Config()
-            config.set_main_option("script_location", str(files("insightagent.database.catalog").joinpath("migrations")))
-            with engine.begin() as connection:
-                # Dựng catalog ở revision cũ rồi chèn metadata legacy, không cần file dữ liệu thật.
-                config.attributes["connection"] = connection
-                command.upgrade(config, "0001")
-                connection.execute(text("INSERT INTO datasets VALUES ('legacy', 'local', 'old.csv', 'today')"))
-                connection.execute(text("""INSERT INTO dataset_versions
-                    VALUES ('legacy', 1, 'source-hash', 10, 1, '[]', '{}',
-                            '/old.csv', '/old.duckdb', 'today')"""))
-            engine.dispose()
-            catalog = Catalog(url)
-            catalog.initialize()
-            record = catalog.get_version("legacy", 1, "local")
-            self.assertEqual(record["sha256"], "source-hash")
-            self.assertEqual(record["database_path"], "/old.duckdb")
-            self.assertIsNone(record["analytics_sha256"])
-            catalog.initialize()
+                tables = {row[0] for row in connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
+                archived = "legacy_csv_dataset_versions" if "legacy_csv_dataset_versions" in tables else "dataset_versions"
+                self.assertEqual(connection.execute(text(f"SELECT dataset_id FROM {archived}")).scalar(), "legacy")
             catalog.engine.dispose()
 
 

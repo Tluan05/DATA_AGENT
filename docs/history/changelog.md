@@ -325,3 +325,26 @@ Giai đoạn P3 của [kế hoạch hợp nhất một luồng database](../prod
 - Còn mở: 14 phát hiện của `/code-review` (vd. "đơn giao thất bại" bị hiểu là đã giao, "5 sao" không
   được nhận ra) sẽ được sửa ở bước sau.
 
+## Gỡ luồng CSV và module EDA: chỉ còn một luồng database — 25/11/2026
+
+Giai đoạn P4 của [kế hoạch hợp nhất một luồng database](../product/ke_hoach_hop_nhat_database.md).
+
+- Xóa luồng CSV: `services/datasets.py`, `file_queries.py`, `dataset_context.py`, `database/duckdb/`,
+  launcher `sql_worker.py`, repository dataset, tool MCP `get_dataset_context`/`execute_sql`, route
+  `/datasets`, `evaluation/run_baseline.py`, `run_mcp_baseline.py`, `questions.json`,
+  `fixtures/kpi_reference.csv`, `backend/scripts/benchmark_ingestion.py`; frontend bỏ chế độ CSV
+  (`pages/WorkspacePage.tsx`, `features/datasets`, `features/queries`, `LoadingState`, CSS không còn dùng).
+- Xóa module EDA Online Retail II theo quyết định của người dùng: `analysis/`, notebook
+  `01_data_profile.ipynb`, CLI `insightagent-analyze`, `backend/scripts/run_analysis.py`; `core/hashing.py`
+  không còn nơi dùng. Bỏ dependency `duckdb`, `pandas`, `python-multipart`, `jupyterlab`, `ipykernel`.
+- MCP chỉ công bố ba tool nguồn database; client yêu cầu đúng bộ đó; bỏ flag `--query-timeout`.
+- Catalog: migration `0004` đổi tên `datasets`/`dataset_versions` thành `legacy_csv_*` (giữ nguyên dòng).
+  Evidence CSV lịch sử vẫn đọc/kiểm được qua `GET /results/{id}`; bỏ `write_csv`, `DatasetNotFound`,
+  `QueryRejected`, `DatasetError`.
+- Test: bỏ test của phần đã xóa; viết lại test MCP (discovery đúng ba tool, kiểm tham số, vòng đời
+  process), binding catalog, API (route CSV không còn, evidence lịch sử đọc được), migration (lưu trữ bảng
+  CSV), xuất bản evidence (dùng evidence live). Runner bỏ hai bước `csv-baseline`, `mcp-baseline`; kiểm
+  wheel chuyển sang API/MCP/hợp đồng đóng gói và `insightagent-load`.
+- Tài liệu hiện hành (AGENTS.md, phát triển, cấu trúc, MCP, nguồn live, hợp đồng V1, frontend) cập nhật
+  theo kiến trúc một luồng; báo cáo và lịch sử cũ giữ nguyên.
+

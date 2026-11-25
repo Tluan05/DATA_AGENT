@@ -1,31 +1,10 @@
 """Schema metadata catalog; các revision lịch sử giữ nguyên."""
-from sqlalchemy import BigInteger, Column, ForeignKey, Integer, MetaData, String, Table, Text
+from sqlalchemy import Column, ForeignKey, MetaData, String, Table, Text
 
 
 metadata = MetaData()
-# Catalog chỉ lưu metadata/version và đường dẫn; dữ liệu phân tích nằm trong snapshot/DuckDB.
-datasets = Table(
-    "datasets", metadata,
-    Column("id", String(36), primary_key=True),
-    Column("owner", String(100), nullable=False),
-    Column("name", Text, nullable=False),
-    Column("created_at", String(32), nullable=False),
-)
-versions = Table(
-    "dataset_versions", metadata,
-    Column("dataset_id", String(36), ForeignKey("datasets.id"), primary_key=True),
-    Column("version", Integer, primary_key=True),
-    Column("sha256", String(64), nullable=False),
-    Column("analytics_sha256", String(64), nullable=True),
-    Column("byte_size", BigInteger, nullable=False),
-    Column("row_count", BigInteger, nullable=False),
-    Column("columns_json", Text, nullable=False),
-    Column("profile_json", Text, nullable=False),
-    Column("snapshot_path", Text, nullable=False),
-    Column("database_path", Text, nullable=False),
-    Column("created_at", String(32), nullable=False),
-)
-
+# Bảng dataset CSV cũ được migration 0004 đổi tên thành `legacy_csv_*` (lưu trữ, không còn dùng);
+# catalog hiện chỉ lưu nguồn database, hội thoại và run.
 # Nguồn live giữ thông tin công khai/context; credentials được resolve từ config ngoài catalog.
 live_sources = Table("live_sources", metadata,
     Column("id", String(36), primary_key=True), Column("public_json", Text, nullable=False),

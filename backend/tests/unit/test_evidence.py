@@ -85,14 +85,14 @@ class EvidenceTests(unittest.TestCase):
 
     def test_live_payload_budget_includes_checksum_envelope(self):
         """Checksum thêm bytes vào response, không được vượt cap sau bước kiểm size."""
-        from tests.helpers.services import dataset_service as DatasetService
+        from tests.helpers.services import service_bundle
         from insightagent.database.postgres.demo import SOURCE_ID
         from insightagent.database.config import SourceConfig
         from tests.helpers.services import source_service as SourceService
         from tests.helpers.live import context
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            dataset = DatasetService(root)
+            bundle = service_bundle(root)
             body = self.live_result()
             body.update(source_id=SOURCE_ID, duration_ms=0.0)
             body.pop("artifact_sha256")
@@ -100,7 +100,7 @@ class EvidenceTests(unittest.TestCase):
             cap = len(canonical_json(body)) + 1
             config = SourceConfig(source_id=SOURCE_ID, name="test", host="127.0.0.1", database="unused", user="unused",
                                   password_file="/not-read", tables=["products"])
-            service = SourceService(root, dataset.catalog, [config], byte_limit=cap)
+            service = SourceService(root, bundle.catalog, [config], byte_limit=cap)
             data = {key: body[key] for key in ("sql", "columns", "column_types", "rows", "truncated", "row_limit")}
             worker = MagicMock(returncode=0)
             worker.communicate.return_value = (json.dumps({"data": data}), "")
@@ -113,7 +113,7 @@ class EvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(LiveError, "RESULT_TOO_LARGE"):
                     service.execute(SOURCE_ID, body["sql"], "a"*64, ["retail.products"])
             self.assertFalse((root / "results").exists())
-            dataset.catalog.engine.dispose()
+            bundle.close()
 
 
     def test_live_evidence_is_utf8_regardless_of_locale(self):

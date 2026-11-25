@@ -126,6 +126,12 @@ ngày) và còn 14 phát hiện review cần sửa, trong đó 4 phát hiện c�
 
 ### P4 — Gỡ luồng CSV (vừa)
 
+**Trạng thái: hoàn thành 25/11/2026.** Khác dự kiến: theo quyết định của người dùng, module EDA Online
+Retail II (`analysis/`, notebook, `insightagent-analyze`, `run_analysis.py`) cũng bị gỡ thay vì giữ tạm.
+Metadata catalog CSV được **đổi tên** thành bảng `legacy_csv_*` (migration `0004`) thay vì xuất ra file:
+không mất dòng nào, migration không đọc/ghi file. Evidence CSV lịch sử vẫn đọc được qua `/results`.
+Baseline SQL CSV không có bản thay thế trên database demo trong đợt này (benchmark live vẫn chạy trên demo).
+
 - Xóa code, route, tool MCP, frontend, test và baseline CSV liệt kê ở mục 3; MCP client chỉ còn yêu cầu
   3 tool nguồn live; cập nhật contract test và `docs/engineering/mcp-tools.md` (bảng mã lỗi).
 - Migration Alembic mới bỏ bảng `datasets`/`dataset_versions` (không sửa revision cũ); xuất metadata

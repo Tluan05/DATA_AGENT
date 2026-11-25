@@ -20,14 +20,13 @@ class InsightMCPClient:
         self.client = client
         self.tools = {}
 
-    # Hỏi server danh sách tool và schema; chỉ chấp nhận đúng bộ tool của bản local này.
+    # Hỏi server danh sách tool và schema; chỉ chấp nhận đúng ba tool nguồn database.
     # Lưu schema để các lần gọi sau kiểm tra được input và output.
     async def discover(self):
         listing = await self.client.list_tools()
         self.tools = {tool.name: tool for tool in listing.tools}
-        required = {"get_dataset_context", "execute_sql"}
-        supported = required | {"list_source_tables", "get_source_context", "execute_source_sql"}
-        if not required <= set(self.tools) or not set(self.tools) <= supported:
+        required = {"list_source_tables", "get_source_context", "execute_source_sql"}
+        if set(self.tools) != required:
             raise MCPConnectionError("MCP server thiếu tool bắt buộc hoặc có tool chưa hỗ trợ.")
         return self.tools
 
@@ -70,12 +69,11 @@ class InsightMCPClient:
 
 
 # Dùng bằng async with: SDK khởi chạy server qua stdio và dọn kết nối/process khi thoát.
-# query_timeout giới hạn worker SQL; read_timeout giới hạn chờ phản hồi MCP ở client.
+# read_timeout giới hạn chờ phản hồi MCP ở client; timeout truy vấn nguồn do service phía server giữ.
 @asynccontextmanager
-async def connect(data_root: Path | None = None, *, query_timeout: float = 5.0,
-                  read_timeout: float = 25.0, sources_config: Path | None = None,
+async def connect(data_root: Path | None = None, *, read_timeout: float = 25.0, sources_config: Path | None = None,
                   catalog_config: Path | None = None, catalog_url: str | None = None):
-    args = ["-m", "insightagent.mcp.server", "--query-timeout", str(query_timeout)]
+    args = ["-m", "insightagent.mcp.server"]
     if data_root is not None:
         args += ["--data-root", str(data_root.resolve())]
     if sources_config is not None:

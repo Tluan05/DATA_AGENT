@@ -3,6 +3,12 @@
 **Nội dung học ban đầu:** 28/10/2026; **đồng bộ hiện trạng và đường dẫn:** 06/11/2026. **Đối tượng:** người có nền lập trình cơ bản, muốn tự
 xây dựng, kiểm chứng và giải thích dự án ở mức Intern/Fresher AI Engineer.
 
+> **Lưu ý 25/11/2026:** dự án đã chuyển sang một luồng database (warehouse PostgreSQL, semantic layer,
+> Agent Groq). Các ví dụ thực hành nhắc tới luồng CSV/DuckDB, `fixtures/kpi_reference.csv`,
+> `evaluation/questions.json`, `run_baseline.py`, `run_mcp_baseline.py`, module `analysis/`, notebook hay
+> `insightagent-analyze` là của bản trước và các file đó đã gỡ; xem lịch sử Git trước commit gỡ luồng CSV.
+> Hiện trạng: [cấu trúc](project-structure.md), [warehouse](warehouse.md), [nguồn live](live-database.md).
+
 Tài liệu trả lời năm câu hỏi cho từng chủ đề: **cần có đầu vào gì, học gì, phải
 hiểu điều gì, thực hành ở đâu trong dự án và đánh giá bằng cách nào**. Mục tiêu
 là có thể tự làm và xử lý tình huống mới, thay vì chỉ chạy được code có sẵn.

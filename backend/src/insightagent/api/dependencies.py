@@ -1,15 +1,9 @@
 """Lấy service đã khởi tạo một lần bởi composition root, không mở DB theo request."""
 from fastapi import Request
 
-from insightagent.services.datasets import DatasetService
 from insightagent.services.source_queries import SourceService
 from insightagent.services.runs import RunService
 from insightagent.evidence.store import EvidenceStore
-
-
-def get_dataset_service(request: Request) -> DatasetService:
-    """Dùng catalog/storage đã ghim cho vòng đời ứng dụng."""
-    return request.app.state.dataset_service
 
 
 def get_source_service(request: Request) -> SourceService:
