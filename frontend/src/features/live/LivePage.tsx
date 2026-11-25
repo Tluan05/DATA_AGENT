@@ -251,7 +251,7 @@ function SourceChat({ source }: { source: Source }) {
     setConversation(null); setVerifiedConversation(null); setRuns([]); setError(""); setPollError(""); setQuestion("");
   }
   return <div className="live-chat">
-    <aside><h2>{source.name}</h2><p>{source.semantic_status} · Model local</p>
+    <aside><h2>{source.name}</h2><p>{source.semantic_status} · LLM Groq</p>
       <h3>Bảng được phép khám phá</h3><ul className="source-table-list">{tables.map((name) => <li key={name}>
         <button className="source-table-button" title={`Xem dữ liệu ${name}`} onClick={() => { setSelectedTable(name); setTab("data"); }}><code>{name}</code></button>
       </li>)}</ul>

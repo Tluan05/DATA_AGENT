@@ -66,13 +66,22 @@ def prepare_request(output_type: type[ModelOutput], system: str, payload: dict) 
             columns = schema["properties"]["columns"]
             columns["items"]["enum"] = list(payload["_columns"])
             columns["minItems"] = columns["maxItems"] = len(payload["_columns"])
+        if payload.get("_groups"):
+            groups = schema["properties"]["group_by"]
+            groups["items"]["enum"] = list(payload["_groups"])
+            groups["minItems"] = groups["maxItems"] = len(payload["_groups"])
+        if payload.get("_filter_columns"):
+            schema["$defs"]["PlanFilter"]["properties"]["column"]["enum"] = list(payload["_filter_columns"])
         for field, allowed in payload.get("_bounds", {}).items():
             if not allowed:
                 if field == "count_distinct":
                     schema["properties"][field]["enum"] = [None]
                 else:
                     schema["properties"][field]["maxItems"] = 0
+        if payload.get("_count_distinct") is not None:
+            schema["properties"]["count_distinct"]["enum"] = list(payload["_count_distinct"])
     # Hints là ràng buộc backend cho schema, không phải nội dung từ nguồn.
     payload = {key: value for key, value in payload.items()
-               if key not in {"_bounds", "_line_scope", "_metric", "_base", "_columns", "_metrics"}}
+               if key not in {"_bounds", "_line_scope", "_metric", "_base", "_columns", "_metrics", "_groups",
+                              "_count_distinct", "_filter_columns"}}
     return ModelRequest(output_type=output_type, system=system, payload=payload, schema=schema)

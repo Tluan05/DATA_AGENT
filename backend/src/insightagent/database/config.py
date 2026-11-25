@@ -14,7 +14,8 @@ class SourceConfig(StrictModel):
     user: str
     password_file: str = Field(repr=False)
     schema_name: str = Field(default="retail", pattern=r"^[a-z][a-z0-9_]*$")
-    tables: list[str] = Field(min_length=1, max_length=4)
+    # Danh mục bảng của nguồn; mỗi context/truy vấn vẫn chỉ chọn tối đa 4 bảng.
+    tables: list[str] = Field(min_length=1, max_length=16)
     # Nguồn chưa đăng ký ngữ nghĩa không tự được coi là đã phê duyệt KPI.
     semantic_version: str = "unmapped"
     semantics: dict[str, Any] = Field(default_factory=lambda: {"status": "UNMAPPED", "business_approved": False})

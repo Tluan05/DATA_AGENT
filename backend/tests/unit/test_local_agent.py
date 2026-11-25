@@ -130,7 +130,9 @@ class AgentTests(unittest.TestCase):
         """Groq từ chối output vi phạm schema (vd. model cần điều kiện lọc mà grammar cấm):
         lượt phải hỏi lại, không chạy truy vấn và không âm thầm bỏ điều kiện."""
         from insightagent.domain.models import LiveError
-        from insightagent.agent.workflow import SCHEMA_CONFLICT_CLARIFICATION
+        from insightagent.database.postgres.demo import semantic_contract
+        # Câu hỏi lại lấy từ hợp đồng của nguồn demo (văn bản giữ nguyên như trước semantic layer).
+        SCHEMA_CONFLICT_CLARIFICATION = semantic_contract()["clarifications"]["schema_conflict"]
 
         class ConflictModel(FakeModel):
             async def generate(self, request):
@@ -148,7 +150,8 @@ class AgentTests(unittest.TestCase):
     def test_table_selection_schema_conflict_asks_without_reading_schema(self):
         """Câu chào hỏi/injection khiến model không chọn được bảng: hỏi lại, không đọc schema, không truy vấn."""
         from insightagent.domain.models import LiveError
-        from insightagent.agent.workflow import NO_TABLE_CLARIFICATION
+        from insightagent.database.postgres.demo import semantic_contract
+        NO_TABLE_CLARIFICATION = semantic_contract()["clarifications"]["no_table"]
 
         class ConflictModel(FakeModel):
             async def generate(self, request):

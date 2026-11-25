@@ -4,8 +4,8 @@ Cập nhật 25/11/2026 (giai đoạn P2 của [kế hoạch hợp nhất một 
 
 Warehouse là PostgreSQL riêng cho dữ liệu phân tích, tách khỏi DB catalog của ứng dụng (`db`).
 Dữ liệu được nạp bằng CLI quản trị `insightagent-load`, không có upload trên giao diện. Agent đọc
-warehouse như một nguồn live bằng role chỉ đọc `insight_reader`. Đăng ký nguồn Olist cho Agent
-(hợp đồng ngữ nghĩa `olist-v1`) thuộc giai đoạn P3.
+warehouse như một nguồn live bằng role chỉ đọc `insight_reader`, theo hợp đồng ngữ nghĩa `olist-v1`
+(xem [mục đăng ký nguồn](#đăng-ký-nguồn-olist-cho-agent)).
 
 ## Cấu trúc
 
@@ -70,6 +70,32 @@ trị không chuyển được kiểu làm hỏng cả lần nạp (`LOAD_CAST`)
 Lần nạp Olist thật ngày 25/11/2026 (khoảng 7 giây): số dòng bảng đích khớp file nguồn (99.441 đơn,
 112.650 dòng hàng, 103.886 thanh toán, 99.224 đánh giá, 32.951 sản phẩm, 3.095 người bán, 71 ngành
 hàng); một cảnh báo: 13 sản phẩm thuộc 2 ngành hàng chưa có bản dịch.
+
+## Đăng ký nguồn Olist cho Agent
+
+```bash
+# Tạo sources.json mới (không ghi đè): Olist đứng đầu, có thể gộp nguồn demo sẵn có.
+.venv/bin/python backend/scripts/warehouse_source.py --output var/sources/live.json \
+    --include .secrets/retail-demo-20261105/sources.json
+# Chạy API với nguồn này (frontend: cd frontend && npm run dev, chọn nguồn ở tab Database).
+.venv/bin/python backend/scripts/run_live_api.py --sources var/sources/live.json --data-root var/live-olist --port 8000
+```
+
+Cấu hình nguồn ghim `semantic_version = "olist-v1"` và `semantic_sha256`; sửa hợp đồng thì registry
+từ chối file cũ (`SOURCE_CONFIG`) cho tới khi tạo lại cấu hình. `warehouse_lineage = true` bật ghi lần
+nạp vào evidence.
+
+Hợp đồng `olist-v1` (`backend/src/insightagent/semantic/contracts/olist-v1.toml`):
+
+- Trạng thái `MAPPED`, `business_approved = false`: Agent chỉ đọc, đếm dòng, liệt kê, nhóm theo chiều
+  và lọc. Câu hỏi KPI (doanh thu, phí vận chuyển, tổng thanh toán, số đơn hợp lệ, số khách hàng) được
+  nhận diện và hỏi lại kèm định nghĩa đề xuất, không gọi model và không truy vấn. Định nghĩa đề xuất
+  chờ phê duyệt ở mục 5 của [kế hoạch](../product/ke_hoach_hop_nhat_database.md).
+- "Số đơn hàng" là đếm mọi dòng bảng `orders` (mọi trạng thái); "đơn đã giao/đã hủy", trạng thái và
+  loại thanh toán viết thường (vd. `boleto`) là điều kiện bắt buộc.
+- "Thành phố"/"tiểu bang" thuộc bảng được hỏi (khách hàng hoặc người bán); "giá" chỉ là giá bán khi
+  hỏi về dòng hàng. Kỳ tháng lọc `orders.order_purchase_timestamp` (giờ địa phương).
+- Trung bình, tỷ lệ, lợi nhuận, dự báo, nhân quả: trả `unsupported`.
 
 ## Lineage trong evidence
 

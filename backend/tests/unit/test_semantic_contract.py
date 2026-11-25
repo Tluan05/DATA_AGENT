@@ -39,6 +39,16 @@ class RetailContractEquivalenceTests(unittest.TestCase):
         self.assertEqual(baseline_sql_prompt(self.contract), OLD_BASELINE_SQL_PROMPT)
         self.assertEqual(PROMPT_VERSION, OLD_PROMPT_VERSION)
 
+    def test_clarifications_keep_previous_texts(self):
+        texts = self.contract.clarifications
+        self.assertEqual(texts.no_table, "Câu hỏi chưa gắn được với dữ liệu của nguồn. Hãy hỏi về khách hàng, sản phẩm, "
+                         "đơn hàng hoặc dòng ghi nhận bán hàng (vd. doanh thu GBP tháng 1/2026 theo khu vực).")
+        self.assertEqual(texts.schema_conflict, "Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; "
+                         "hãy nêu rõ chỉ số, cột cần lọc và giá trị (vd. category = Books), hoặc tách thành câu đơn giản hơn.")
+        self.assertEqual(texts.base_mismatch, "Bảng gốc chưa khớp đối tượng khách hàng/sản phẩm/đơn/dòng mà bạn yêu cầu.")
+        self.assertEqual(texts.bare_followup, "Giá trị follow-up chưa chỉ rõ cột cần thay; hãy nêu ngành hàng/khu vực/trạng thái.")
+        self.assertEqual(texts.example_filter_column, "category")
+
     def test_demo_source_publishes_the_packaged_contract(self):
         from insightagent.database.postgres.demo import semantic_contract
         self.assertEqual(semantic_contract(), load_contract("retail-demo-v1"))
@@ -134,3 +144,32 @@ class ContractDrivenBehaviourTests(unittest.TestCase):
                 path.write_text(json.dumps([bad]), encoding="utf-8")
                 with self.subTest(bad=bad["semantic_version"]), self.assertRaisesRegex(LiveError, "SOURCE_CONFIG"):
                     load_sources(path)
+
+
+class SchemaPinTests(unittest.TestCase):
+    """Schema chỉ cho các giá trị grounding chấp nhận: chiều nhóm, cột lọc và đếm phân biệt (nguồn demo)."""
+
+    def test_groups_filters_and_distinct_are_pinned(self):
+        from insightagent.agent.planning import QueryPlanDraft
+        from insightagent.agent.planning.grammar import expected_count_distinct, filter_columns, requested_groups
+        from insightagent.agent.planning.schema import prepare_request
+        from tests.helpers.live import context
+        source = context()
+        question = "Doanh thu GBP tháng 1/2026 theo khu vực"
+        groups = requested_groups(question, "retail.order_lines", source)
+        self.assertEqual(groups, {"retail.customers.region"})
+        filters = filter_columns("Có bao nhiêu sản phẩm ngành Books?", {}, "retail.products", source, "row_count")
+        self.assertIn("retail.products.category", filters)
+        self.assertNotIn("retail.order_lines.recorded_at", filters)
+        distinct = expected_count_distinct("Có bao nhiêu khu vực khác nhau của khách hàng?", {}, "retail.customers", source,
+                                           "row_count")
+        self.assertEqual(distinct, ["retail.customers.region"])
+        request = prepare_request(QueryPlanDraft, "x", {
+            "question": question, "previous": {}, "columns": {"retail.order_lines": []},
+            "_groups": sorted(groups), "_filter_columns": sorted(filters), "_count_distinct": [None]})
+        properties = request.schema["properties"]
+        self.assertEqual((properties["group_by"]["items"]["enum"], properties["group_by"]["minItems"]),
+                         (["retail.customers.region"], 1))
+        self.assertEqual(request.schema["$defs"]["PlanFilter"]["properties"]["column"]["enum"], sorted(filters))
+        self.assertEqual(properties["count_distinct"]["enum"], [None])
+        self.assertFalse({"_groups", "_filter_columns", "_count_distinct"} & set(request.payload))

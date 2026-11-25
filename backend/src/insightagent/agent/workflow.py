@@ -38,7 +38,8 @@ from insightagent.agent.state import AgentState
 from insightagent.agent.planning import (QueryPlan, QueryPlanDraft, compile_plan, ground_plan, plan_context,
                                          planning_bounds, planning_line_scope)
 from insightagent.agent.planning.models import QueryDecision, TableSelection
-from insightagent.agent.planning.grammar import expected_base, expected_metric, requested_projection
+from insightagent.agent.planning.grammar import (expected_base, expected_count_distinct, expected_metric,
+                                                 filter_columns, requested_groups, requested_projection)
 from insightagent.agent.planning.schema import prepare_request
 from insightagent.agent.prompts import PROMPT_VERSION, baseline_sql_prompt, query_plan_prompt, select_tables_prompt
 from insightagent.agent.answers import render_decision_answer, render_result_answer, validate_evidence_binding
@@ -50,12 +51,10 @@ __all__ = ["LocalAgent", "QueryDecision", "TableSelection", "PROMPT_VERSION"]
 MAX_LLM_CALLS = 5
 # Số dòng tối đa tool trả về cho một kết quả của Agent.
 ROW_LIMIT = 100
-# Câu hỏi lại khi model không gắn được câu hỏi với bảng nào của nguồn (câu hỏi về hệ thống, ngoài lề...).
-NO_TABLE_CLARIFICATION = ("Câu hỏi chưa gắn được với dữ liệu của nguồn. Hãy hỏi về khách hàng, sản phẩm, "
-                          "đơn hàng hoặc dòng ghi nhận bán hàng (vd. doanh thu GBP tháng 1/2026 theo khu vực).")
-# Câu hỏi lại khi model cần trường/điều kiện nằm ngoài phạm vi grammar xác minh được.
-SCHEMA_CONFLICT_CLARIFICATION = ("Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; "
-                                 "hãy nêu rõ chỉ số, cột cần lọc và giá trị (vd. category = Books), hoặc tách thành câu đơn giản hơn.")
+# Trần số bảng trong một context/truy vấn (khớp TableSelection và SQL policy).
+MAX_CONTEXT_TABLES = 4
+# Câu hỏi lại khi model không gắn được câu hỏi với bảng nào (`clarifications.no_table`) hoặc cần
+# điều kiện ngoài grammar (`clarifications.schema_conflict`) lấy từ hợp đồng của nguồn, có ví dụ riêng.
 # Câu hỏi lại khi nguồn chưa có hợp đồng ngữ nghĩa khớp phiên bản đã đăng ký.
 UNMAPPED_CLARIFICATION = "Nguồn chưa có định nghĩa chỉ số được xác nhận."
 
@@ -129,6 +128,14 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
     if run.baseline:
         return {"tables": allowed}
     contract = catalog_contract(state)
+    metric = expected_metric(state["question"], state["previous"], contract)
+    if contract.locked_metric(metric):
+        # KPI có định nghĩa đề xuất nhưng chưa phê duyệt: hỏi lại ngay, không gọi model, không đọc
+        # schema. Không để câu hỏi doanh thu rơi về phép đếm dòng chỉ vì có chữ "bao nhiêu".
+        run.trace.append({"step": "select_tables_locked_metric", "metric": metric})
+        decision = QueryDecision(status="needs_input", clarification=contract.locked_metric_message(metric))
+        run.last_decision = decision.model_dump()
+        return {"tables": [], "decision": run.last_decision, "status": decision.status}
     try:
         selection = await run.generate(TableSelection, select_tables_prompt(contract),
                                        {"question": state["question"], "previous": state["previous"], "allowed_tables": allowed})
@@ -138,7 +145,7 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
         # Provider đã chặn output ngoài danh mục (vd. danh sách rỗng cho câu chào hỏi/injection):
         # không có bảng nào được dùng, nên hỏi lại an toàn và không đọc schema hay truy vấn.
         run.trace.append({"step": "select_tables_schema_conflict", "code": "LLM_SCHEMA_CONFLICT"})
-        decision = QueryDecision(status="needs_input", clarification=NO_TABLE_CLARIFICATION)
+        decision = QueryDecision(status="needs_input", clarification=contract.clarifications.no_table)
         run.last_decision = decision.model_dump()
         return {"tables": [], "decision": run.last_decision, "status": decision.status}
     tables = list(dict.fromkeys(selection.tables))
@@ -146,9 +153,10 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
         raise LiveError("TABLE_NOT_ALLOWED", "Model chọn bảng ngoài nguồn")
     # Grammar đã biết chắc bảng gốc (vd. "loại tiền tệ" → order_lines) mà model không chọn thì vẫn
     # nạp schema của bảng đó; chỉ thêm context trong danh mục, grounding/policy vẫn kiểm như cũ.
+    # Đã đủ 4 bảng (trần context) thì không thêm; grounding sẽ hỏi lại nếu bảng gốc thiếu.
     base = expected_base(state["question"], state["previous"], contract)
     base_table = next((table for table in allowed if base and table.endswith("." + base)), None)
-    if base_table and base_table not in tables:
+    if base_table and base_table not in tables and len(tables) < MAX_CONTEXT_TABLES:
         tables.append(base_table)
     run.trace.append({"step": "select_tables", "tables": tables})
     return {"tables": tables}
@@ -243,6 +251,10 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
     metric, base = expected_metric(question, previous, contract), expected_base(question, previous, contract)
     base_table = next((table["name"] for table in state["context"]["tables"] if base and table["name"].endswith("." + base)), None)
     projection = sorted(requested_projection(question, base_table, source_context)) if base_table and metric == "inspect" else []
+    # Chiều nhóm, đếm phân biệt và cột lọc grounding chấp nhận; schema chỉ cho đúng các giá trị này.
+    groups = sorted(requested_groups(question, base_table, source_context)) if base_table and metric not in (None, "inspect") else []
+    distinct = expected_count_distinct(question, previous, base_table, source_context, metric) if base_table else None
+    filters = sorted(filter_columns(question, previous, base_table, source_context, metric)) if base_table else []
     try:
         draft = await run.generate(QueryPlanDraft, query_plan_prompt(contract), {
             "question": question,
@@ -255,6 +267,9 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
             "_metric": metric,
             "_base": base_table,
             "_columns": projection,
+            "_groups": groups,
+            "_count_distinct": distinct,
+            "_filter_columns": filters,
         })
     except LiveError as exc:
         if exc.code != "LLM_SCHEMA_CONFLICT":
@@ -262,7 +277,7 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
         # Model cần điều kiện/trường mà grammar không xác minh được cho câu này (vd. lọc theo cách
         # diễn đạt chưa hỗ trợ). Hỏi lại thay vì báo lỗi, và không chạy truy vấn rộng hơn yêu cầu.
         run.trace.append({"step": "plan_schema_conflict", "code": "LLM_SCHEMA_CONFLICT"})
-        decision = QueryDecision(status="needs_input", clarification=SCHEMA_CONFLICT_CLARIFICATION)
+        decision = QueryDecision(status="needs_input", clarification=contract.clarifications.schema_conflict)
         run.last_decision = decision.model_dump()
         return {"decision": run.last_decision, "status": decision.status}
     plan = QueryPlan(status="ready", **draft.model_dump())

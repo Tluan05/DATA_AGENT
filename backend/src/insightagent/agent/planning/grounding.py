@@ -14,7 +14,8 @@ from insightagent.agent.planning.grammar import (
     CURRENCY_CODES, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
     _literal_bound, _requested_metric, _requires_literal, _word_pattern,
     _guard_boolean_request, _literal_required_after, _raw_span, _without_quoted_literals, plain, requested_currencies, requested_period,
-    ALL_CURRENCY_TERMS, NULL_REQUEST, carries_line_scope, expected_base, expected_metric, requested_predicates,
+    ALL_CURRENCY_TERMS, DISTINCT_TERMS, NULL_REQUEST, carries_line_scope, expected_base, expected_count_distinct,
+    expected_metric, requested_groups, requested_predicates,
     requested_projection, unbound_literals, without_line_scope, without_metric_phrase,
 )
 
@@ -85,13 +86,15 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     old = previous.get("query_plan", {})
     explicit = _requested_metric(text, contract)
     metric = expected_metric(question, previous, contract)
+    if contract.locked_metric(metric):
+        clarify(contract.locked_metric_message(metric))
     if not metric or plan.metric != metric or metric not in contract.metric_names():
         clarify("Kế hoạch chưa khớp chỉ số hoặc kiểu dữ liệu bạn yêu cầu; hãy xác nhận chỉ số/kiểu đọc.")
     spec = contract.metrics.get(plan.metric)
     # Cùng helper với schema: bảng cố định của KPI, đối tượng trong câu, hoặc bảng lượt trước.
     base = expected_base(question, previous, contract)
     if not base or plan.table.rsplit(".", 1)[-1] != base:
-        clarify("Bảng gốc chưa khớp đối tượng khách hàng/sản phẩm/đơn/dòng mà bạn yêu cầu.")
+        clarify(contract.clarifications.base_mismatch)
     roles = _field_roles(context, plan.table, contract)
     # Tạm thời hỏi lại nếu cùng cột có nhiều predicate: set(required_columns) không
     # chứng minh đủ từng vế, nên không cho model âm thầm giữ một điều kiện của range/AND.
@@ -121,6 +124,8 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     # Tiền tệ/kỳ chỉ kế thừa khi kế hoạch còn dựa trên bảng ghi nhận; table/metric đã được kiểm ở trên.
     carried = previous if carries_line_scope(plan.metric, plan.table, contract) else without_line_scope(previous)
     currencies = requested_currencies(question)
+    if currencies and not contract.currency_column:
+        clarify("Nguồn này không có cột tiền tệ; không lọc hay quy đổi theo mã tiền tệ.")
     # Không dùng "bang" làm nhãn: sau plain() cả "bảng" (table) lẫn "bằng" đều thành "bang",
     # nên "bảng sản phẩm" từng bị đọc thành mã tiền "SAN" và hỏi lại vô lý.
     currency_hint = re.search(r"\b(?:tien te|currency|doi sang|chuyen sang)\s+([a-z]{3})\b", text)
@@ -137,12 +142,14 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     if (plan.period_start, plan.period_end) != expected_period:
         clarify("Kế hoạch chưa khớp kỳ thời gian bạn yêu cầu; hãy xác nhận tháng/năm hoặc khoảng ngày.")
 
-    distinct_requested = any(word in text for word in ("khac nhau", "phan biet", "distinct", "duy nhat"))
-    distinct_roles = {column for column, terms in roles.items() if _field_matches(text, terms)}
+    # Cùng helper với schema: cột được nêu khi hỏi "khác nhau", khóa cố định của metric đếm phân biệt,
+    # hoặc phép đếm phân biệt kế thừa từ lượt trước.
+    distinct_requested = any(word in text for word in DISTINCT_TERMS)
+    allowed_distinct = expected_count_distinct(question, previous, plan.table, context, plan.metric)
     if distinct_requested and plan.metric == "row_count":
-        if not plan.count_distinct or plan.count_distinct not in distinct_roles:
+        if not plan.count_distinct or plan.count_distinct not in (allowed_distinct or []):
             clarify("Đếm phân biệt cần đúng vai trò cột được yêu cầu, không thay bằng đếm dòng hoặc cột khác.")
-    elif distinct_requested and plan.metric == "order_count":
+    elif distinct_requested and spec and spec.aggregate == "count_distinct":
         if plan.count_distinct:
             clarify("Đếm đơn luôn DISTINCT khóa đơn theo contract, không thay khóa đếm.")
     elif plan.count_distinct != (old.get("count_distinct") if not explicit else None):
@@ -151,11 +158,9 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     # Grouping được nhận diện cả khi bảng cần thiết bị model bỏ khỏi subset.
     group_marker = GROUP_MARKER.search(text)
     clear_groups = any(term in text for term in ("khong chia nhom", "khong phan nhom", "bo nhom", "mot tong", "tong chung"))
-    dimension_suffixes = {key for key, field in contract.fields.items() if field.dimension}
     if group_marker and plan.metric != "inspect":
-        tail = text[group_marker.end():]
-        required_groups = {column for column, terms in roles.items()
-                           if ".".join(column.split(".")[-2:]) in dimension_suffixes and _field_matches(tail, terms)}
+        # Cùng helper với schema: chiều dimension nêu sau "theo/từng/mỗi".
+        required_groups = requested_groups(question, plan.table, context)
         if not required_groups or set(plan.group_by) != required_groups:
             clarify("Nhóm tổng hợp chưa khớp chiều phân tích được yêu cầu hoặc thiếu schema cần thiết.")
     elif plan.metric != "inspect" and clear_groups:
@@ -211,7 +216,7 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     if bare and bare[1] not in {"thang", "nam", "nay", "truoc"} and plain(expected_currency or "") != bare[1]:
         candidates = {item["column"] for item in old_filters} | set(old.get("group_by", []))
         if len(candidates) != 1:
-            clarify("Giá trị follow-up chưa chỉ rõ cột cần thay; hãy nêu ngành hàng/khu vực/trạng thái.")
+            clarify(contract.clarifications.bare_followup)
         bare_change = (next(iter(candidates)), _raw_span(question, bare.start(1), bare.end(1)))
         required_columns.add(bare_change[0])
 
@@ -289,5 +294,5 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     missing = unbound_literals(question, [item.value for item in plan.filters if item.value], context)
     if missing:
         clarify("Câu hỏi có giá trị chưa được dùng làm điều kiện (" + ", ".join(missing[:3]) + "); "
-                "hãy nêu rõ cột cần lọc, vd. category = " + missing[0] + ".")
+                "hãy nêu rõ cột cần lọc, vd. " + contract.clarifications.example_filter_column + " = " + missing[0] + ".")
     return plan

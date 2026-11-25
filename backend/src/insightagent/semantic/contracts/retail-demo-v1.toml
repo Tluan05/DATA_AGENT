@@ -196,6 +196,14 @@ value = "cancelled"
 phrases = ["loi nhuan", "gia von", "du bao", "forecast", "nguyen nhan", "nhan qua", "vi sao", "tai sao"]
 message = "Nguồn demo không có giá vốn/lợi nhuận, dự báo hoặc bằng chứng nhân quả."
 
+# Câu hỏi lại có ví dụ của nguồn demo (giữ nguyên văn bản trước khi có semantic layer).
+[clarifications]
+no_table = "Câu hỏi chưa gắn được với dữ liệu của nguồn. Hãy hỏi về khách hàng, sản phẩm, đơn hàng hoặc dòng ghi nhận bán hàng (vd. doanh thu GBP tháng 1/2026 theo khu vực)."
+schema_conflict = "Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; hãy nêu rõ chỉ số, cột cần lọc và giá trị (vd. category = Books), hoặc tách thành câu đơn giản hơn."
+base_mismatch = "Bảng gốc chưa khớp đối tượng khách hàng/sản phẩm/đơn/dòng mà bạn yêu cầu."
+bare_followup = "Giá trị follow-up chưa chỉ rõ cột cần thay; hãy nêu ngành hàng/khu vực/trạng thái."
+example_filter_column = "category"
+
 [prompts]
 select_tables = "Revenue/quantity need order_lines AND orders for eligibility. Customer region needs customers; product category needs products."
 query_plan = "revenue/quantity base=order_lines; order_count base=orders."

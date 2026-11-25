@@ -114,6 +114,9 @@ role đọc do CLI tạo bằng `--reader-password-file`; lineage nằm trong tr
 
 ### P3 — Hợp đồng Olist và Agent trên dữ liệu thật (vừa)
 
+**Trạng thái: đã triển khai 25/11/2026, chưa nghiệm thu.** Smoke Groq chưa chạy lại đủ (hết hạn mức
+ngày) và còn 14 phát hiện review cần sửa, trong đó 4 phát hiện có thể trả số sai trên Olist.
+
 - `semantic/olist.toml`: nhãn tiếng Việt (đơn hàng, dòng hàng, sản phẩm, ngành hàng, người bán, khách
   hàng, thanh toán, đánh giá, bang, thành phố…), vai trò cột, giới hạn kỳ.
 - Đăng ký nguồn Olist; bắt đầu với phép đọc **không phải KPI** (đếm, liệt kê, nhóm theo chiều) trong

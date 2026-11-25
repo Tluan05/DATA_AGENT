@@ -19,10 +19,15 @@ GENERIC_METRICS = ("inspect", "row_count")
 
 
 class EntitySpec(StrictModel):
-    """Một bảng nghiệp vụ; `id_column`/`name_column` nhận nhãn chung "mã"/"tên" khi là bảng gốc."""
+    """Một bảng nghiệp vụ; `id_column`/`name_column` nhận nhãn chung "mã"/"tên" khi là bảng gốc.
+
+    `column_labels` là nhãn chỉ áp khi bảng này là bảng gốc của câu hỏi, cho cột mà nhiều bảng cùng
+    có (vd. "thành phố" là thành phố của người bán khi hỏi về người bán, của khách khi hỏi về khách).
+    """
     labels: list[str]
     id_column: str | None = None
     name_column: str | None = None
+    column_labels: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class FieldSpec(StrictModel):
@@ -69,6 +74,19 @@ class UnsupportedSpec(StrictModel):
     message: str = "Nguồn không có dữ liệu cho khái niệm này."
 
 
+class ClarificationTexts(StrictModel):
+    """Câu hỏi lại có ví dụ riêng của nguồn; mặc định trung tính cho nguồn chưa khai báo."""
+    no_table: str = "Câu hỏi chưa gắn được với dữ liệu của nguồn. Hãy hỏi về các bảng của nguồn đang chọn."
+    schema_conflict: str = ("Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; "
+                            "hãy nêu rõ chỉ số, cột cần lọc và giá trị, hoặc tách thành câu đơn giản hơn.")
+    base_mismatch: str = "Bảng gốc chưa khớp đối tượng mà bạn yêu cầu."
+    bare_followup: str = "Giá trị follow-up chưa chỉ rõ cột cần thay; hãy nêu tên cột cần lọc."
+    example_filter_column: str = "tên_cột"
+    # {title}: tiêu đề metric; {definition}: định nghĩa đề xuất trong `metric_definitions`.
+    locked_metric: str = ("Chỉ số \"{title}\" của nguồn này chưa được phê duyệt nghiệp vụ{definition}; hiện chỉ hỗ trợ "
+                          "đọc, đếm dòng và nhóm theo chiều. Không tính chỉ số theo định nghĩa chưa duyệt.")
+
+
 class PromptNotes(StrictModel):
     """Ghi chú riêng của nguồn chèn vào khung prompt chung."""
     select_tables: str = ""
@@ -105,6 +123,7 @@ class SemanticContract(StrictModel):
     unsupported: UnsupportedSpec = Field(default_factory=UnsupportedSpec)
     stopwords: list[str] = Field(default_factory=list)
     prompts: PromptNotes = Field(default_factory=PromptNotes)
+    clarifications: ClarificationTexts = Field(default_factory=ClarificationTexts)
     answer_note: str = "Thời điểm truy vấn không chứng minh độ mới upstream."
 
     @property
@@ -119,6 +138,16 @@ class SemanticContract(StrictModel):
     def metric_names(self) -> list[str]:
         """Metric model được phép chọn: metric chung, cộng KPI nếu đã được bật."""
         return list(GENERIC_METRICS) + (list(self.metrics) if self.kpi_enabled else [])
+
+    def locked_metric(self, metric: str | None) -> bool:
+        """Metric KPI có định nghĩa trong hợp đồng nhưng chưa được bật (chưa phê duyệt nghiệp vụ)."""
+        return bool(metric) and metric in self.metrics and not self.kpi_enabled
+
+    def locked_metric_message(self, metric: str) -> str:
+        """Câu hỏi lại cho KPI chưa phê duyệt, kèm định nghĩa đề xuất nếu hợp đồng có ghi."""
+        definition = self.metric_definitions.get(metric)
+        return self.clarifications.locked_metric.format(
+            title=self.metrics[metric].title, definition=f" (đề xuất: {definition})" if definition else "")
 
     def scope_table(self) -> str | None:
         """Bảng mang tiền tệ/thời gian; kế hoạch trên bảng này kế thừa tiền tệ/kỳ của lượt trước."""

@@ -159,7 +159,8 @@ Không lấy toàn bộ dữ liệu hoặc đáp án benchmark vào context. Met
 từ DB; mặc định không đưa mẫu record vào prompt.
 
 Dữ liệu thật (Olist) nằm trong warehouse PostgreSQL riêng, nạp bằng CLI `insightagent-load`; evidence
-của nguồn warehouse ghi lần nạp đã đọc. Xem [warehouse và nạp Olist](warehouse.md).
+của nguồn warehouse ghi lần nạp đã đọc. Nguồn Olist dùng hợp đồng `olist-v1` (KPI chưa phê duyệt: chỉ
+đọc/đếm/nhóm, câu hỏi KPI được hỏi lại không gọi model). Xem [warehouse và nạp Olist](warehouse.md).
 
 ## API, MCP và run
 

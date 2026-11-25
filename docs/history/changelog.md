@@ -306,3 +306,22 @@ Chi tiết: [warehouse và nạp Olist](../engineering/warehouse.md).
 - Test: 6 unit (`test_warehouse_spec.py`), 2 integration (`test_warehouse.py`, database/role tạm trong
   container demo cô lập).
 
+## Hợp đồng Olist và Agent trên dữ liệu thật — 25/11/2026
+
+Giai đoạn P3 của [kế hoạch hợp nhất một luồng database](../product/ke_hoach_hop_nhat_database.md).
+
+- Hợp đồng `olist-v1` (MAPPED, KPI chưa phê duyệt): nhãn tiếng Việt cho 8 bảng, nhãn cột theo bảng gốc
+  (`column_labels`, vd. thành phố/tiểu bang của khách hoặc người bán), cụm trạng thái đơn/loại thanh
+  toán thành điều kiện bắt buộc, khái niệm ngoài phạm vi. KPI đề xuất được nhận diện và hỏi lại kèm định
+  nghĩa đề xuất ngay ở bước chọn bảng, không gọi model.
+- Câu hỏi lại có ví dụ riêng của nguồn (`[clarifications]`); văn bản của nguồn demo giữ nguyên.
+- Schema structured output ghim thêm chiều nhóm, cột lọc và `count_distinct` bằng helper dùng chung với
+  grounding; lưới an toàn bắt thêm mã viết thường có gạch dưới (vd. `beleza_saude`).
+- `backend/scripts/warehouse_source.py` tạo cấu hình nguồn Olist (ghim phiên bản/SHA hợp đồng, bật
+  lineage); giới hạn bảng của một nguồn nâng lên 16 (mỗi truy vấn vẫn tối đa 4 bảng).
+- Kiểm chứng: `regression` 328 case đạt; đối chiếu trước/sau trên 1.850 kế hoạch retail không đổi. Smoke
+  Groq trên Olist: 20/25 đúng, 0 sai số liệu, 5 câu hỏi lại/lỗi (đã sửa 3 nguyên nhân); lượt chạy lại
+  bị chặn vì hết hạn mức 200.000 token/ngày của Groq.
+- Còn mở: 14 phát hiện của `/code-review` (vd. "đơn giao thất bại" bị hiểu là đã giao, "5 sao" không
+  được nhận ra) sẽ được sửa ở bước sau.
+

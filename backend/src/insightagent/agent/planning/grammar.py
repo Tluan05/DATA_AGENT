@@ -146,7 +146,7 @@ def requested_period(question: str, previous: dict, today: date) -> tuple[str | 
             if iso:
                 raise LiveError("PLAN_NEEDS_INPUT", "Khoảng ngày cần đủ hai biên ISO; hãy xác nhận ngày bắt đầu và ngày kết thúc không bao gồm.")
             if re.search(r"\b20\d{2}\b", text) and not iso:
-                raise LiveError("PLAN_NEEDS_INPUT", "Demo không chứng minh dữ liệu đầy đủ cả năm; hãy chọn tháng hoặc khoảng ngày.")
+                raise LiveError("PLAN_NEEDS_INPUT", "Chưa chứng minh được dữ liệu đầy đủ cả năm; hãy chọn tháng hoặc khoảng ngày.")
             if _unparsed_time(plain(_without_quoted_literals(question))):
                 raise LiveError("PLAN_NEEDS_INPUT", "Kỳ thời gian chưa được parse đầy đủ; hãy chọn một tháng/năm hoặc hai biên ngày ISO tường minh.")
             return previous.get("period_start"), previous.get("period_end")
@@ -160,6 +160,8 @@ NULL_REQUEST = re.compile(r"\b(?:thieu|null|chua co)\b")
 CURRENCY_CODES = frozenset("AUD CAD CHF CNY DKK EUR GBP HKD INR JPY KRW NOK NZD PLN SEK SGD THB USD VND ZAR".split())
 # Từ báo hiệu chia nhóm trên câu đã plain(); schema bounds và grounding phải nhận diện giống nhau.
 GROUP_MARKER = re.compile(r"\b(?:theo|tung|moi)\b")
+# Yêu cầu đếm giá trị phân biệt (câu đã plain()); dùng chung cho schema và grounding.
+DISTINCT_TERMS = ("khac nhau", "phan biet", "distinct", "duy nhat")
 # Từ chức năng không phải giá trị cần lọc; hợp đồng bổ sung nhãn riêng của nguồn (`stopwords`).
 # "các"/"những" là từ chỉ số nhiều ("tên các khách hàng"), không phải giá trị cần lọc.
 _GENERIC_STOPWORDS = frozenset({"theo", "moi", "tung", "cua", "trong", "co", "hay", "va", "bao", "khong", "bi", "thieu",
@@ -205,13 +207,14 @@ def _word_pattern(value: str) -> str:
 def _field_roles(context: SourceContext, table: str, contract: SemanticContract) -> dict[str, tuple[str, ...]]:
     """Giữ cả vai trò ngoài subset để thiếu bảng không làm biến mất yêu cầu của người dùng.
 
-    Nhãn chung "mã"/"tên" chỉ gắn vào cột mã/tên của bảng gốc (theo hợp đồng).
+    Nhãn chung "mã"/"tên" và `column_labels` của thực thể chỉ gắn vào cột của bảng gốc (theo hợp đồng).
     """
     schema = next((item.name.split(".", 1)[0] for item in context.tables), "retail")
     roles = {schema + "." + key: tuple(spec.labels) for key, spec in contract.fields.items()}
     if table in {item.name for item in context.tables}:
         entity = contract.entities.get(table.rsplit(".", 1)[-1])
-        generic = ((entity.id_column, ("ma", "id")), (entity.name_column, ("ten", "name"))) if entity else ()
+        generic = ((entity.id_column, ("ma", "id")), (entity.name_column, ("ten", "name")),
+                   *((column, tuple(labels)) for column, labels in entity.column_labels.items())) if entity else ()
         for column, labels in generic:
             key = table + "." + str(column)
             if column and key in roles:
@@ -448,6 +451,64 @@ def requested_projection(question: str, table: str, context: SourceContext) -> s
         re.search(_word_pattern(term), projection) for term in contract.fields[".".join(column.split(".")[-2:])].labels)}
 
 
+def requested_groups(question: str, table: str, context: SourceContext) -> set[str]:
+    """Chiều nhóm người dùng nêu sau "theo/từng/mỗi" (tên đầy đủ schema.bảng.cột), chỉ cột dimension.
+
+    Rỗng khi câu không có từ chia nhóm hoặc không nhận ra chiều nào (grounding sẽ hỏi lại). Schema
+    ghim `group_by` theo tập này và grounding kiểm bằng cùng helper.
+    """
+    contract = contract_from(context.semantics)
+    text = plain(question)
+    marker = GROUP_MARKER.search(text)
+    if not marker:
+        return set()
+    dimensions = {key for key, spec in contract.fields.items() if spec.dimension}
+    tail = text[marker.end():]
+    return {column for column, terms in _field_roles(context, table, contract).items()
+            if ".".join(column.split(".")[-2:]) in dimensions and _field_matches(tail, terms)}
+
+
+def expected_count_distinct(question: str, previous: dict, table: str, context: SourceContext,
+                            metric: str | None) -> list[str | None] | None:
+    """Các giá trị `count_distinct` grounding chấp nhận; None khi chưa xác định được (không ghim).
+
+    - Hỏi "khác nhau/phân biệt" với đếm dòng: một trong các cột được nêu trong câu.
+    - Hỏi phân biệt với metric đếm phân biệt của hợp đồng: khóa cố định, nên `count_distinct` rỗng.
+    - Còn lại: kế thừa phép đếm phân biệt lượt trước nếu câu không nêu metric mới, nếu không thì rỗng.
+    """
+    contract = contract_from(context.semantics)
+    text = plain(question)
+    spec = contract.metrics.get(metric or "")
+    if any(term in text for term in DISTINCT_TERMS):
+        if metric == "row_count":
+            roles = _field_roles(context, table, contract)
+            return sorted(column for column, terms in roles.items() if _field_matches(text, terms)) or None
+        if spec and spec.aggregate == "count_distinct":
+            return [None]
+    old = previous.get("query_plan", {})
+    return [old.get("count_distinct") if not _requested_metric(text, contract) else None]
+
+
+def filter_columns(question: str, previous: dict, table: str, context: SourceContext, metric: str | None) -> set[str]:
+    """Cột mà một filter có thể được grounding chấp nhận: cột có nhãn trong câu, cột của cụm nghiệp vụ
+    cố định, cột lọc/nhóm của lượt trước (giữ hoặc đổi giá trị) và cột điều kiện hợp lệ của KPI.
+
+    Filter trên cột khác (vd. chép kỳ thành điều kiện trên cột thời gian) chắc chắn bị từ chối, nên
+    schema chỉ cho chọn các cột này.
+    """
+    contract = contract_from(context.semantics)
+    text = plain(question)
+    roles = _field_roles(context, table, contract)
+    columns = {column for column, terms in roles.items() if _field_matches(text, terms)}
+    columns |= {column for predicate in requested_predicates(text, contract)
+                for column in roles if column.endswith("." + predicate.column)}
+    old = previous.get("query_plan", {})
+    columns |= {item["column"] for item in old.get("filters", [])} | set(old.get("group_by", []))
+    if metric in contract.metrics and contract.eligibility:
+        columns.add(table.split(".", 1)[0] + "." + contract.eligibility.column)
+    return columns
+
+
 # Từ viết hoa thường gặp trong câu hỏi nhưng không phải giá trị dữ liệu.
 _NON_VALUE_WORDS = {"is", "null", "not", "and", "or", "kpi", "id", "sql", "iso", "utc", "true", "false", "top"}
 
@@ -457,22 +518,25 @@ def unbound_literals(question: str, values: list[str], context: SourceContext) -
 
     Lưới an toàn chống trả số sai: nếu grammar không nhận ra một điều kiện và model bỏ nó, câu
     hỏi vẫn còn giá trị chưa được dùng làm filter, nên grounding hỏi lại thay vì chạy truy vấn
-    rộng hơn yêu cầu. Chỉ xét token ASCII bắt đầu bằng chữ hoa, không đứng đầu câu; bỏ qua mã tiền
-    tệ, tên bảng/cột, nhãn của hợp đồng và từ khóa như IS NULL. Từ tiếng Việt có dấu không bị xét.
+    rộng hơn yêu cầu. Xét token ASCII bắt đầu bằng chữ hoa (không đứng đầu câu) và mã viết thường có
+    gạch dưới (vd. `beleza_saude`); bỏ qua mã tiền tệ, tên bảng/cột, nhãn của hợp đồng và từ khóa như
+    IS NULL. Từ tiếng Việt có dấu không bị xét.
     """
     contract = contract_from(context.semantics)
     vocabulary = set(_NON_VALUE_WORDS) | {code.lower() for code in CURRENCY_CODES}
-    labels = [*(spec.labels for spec in contract.fields.values()), *(spec.labels for spec in contract.entities.values())]
+    labels = [*(spec.labels for spec in contract.fields.values()), *(spec.labels for spec in contract.entities.values()),
+              *(labels for spec in contract.entities.values() for labels in spec.column_labels.values())]
     vocabulary |= {word for terms in labels for term in terms for word in term.split()}
     for table in context.tables:
         vocabulary.add(table.name.rsplit(".", 1)[-1].lower())
         vocabulary |= {column.name.lower() for column in table.columns}
     used = [value.casefold() for value in values if value]
     unbound = []
-    for match in re.finditer(r"(?<!\w)[A-Z][A-Za-z0-9_-]*(?!\w)", question):
+    for match in re.finditer(r"(?<!\w)(?:[A-Z][A-Za-z0-9_-]*|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?!\w)", question):
         token = match[0]
         before = question[:match.start()].rstrip()
-        if not before or before[-1] in ".?!:;" or token.lower() in vocabulary:
+        sentence_start = not before or before[-1] in ".?!:;"
+        if token.lower() in vocabulary or (sentence_start and not token.islower()):
             continue
         if not any(token.casefold() in value for value in used):
             unbound.append(token)
