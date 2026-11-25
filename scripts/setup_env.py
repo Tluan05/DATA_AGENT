@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env"
 SECRET_DIR = ROOT / ".secrets"
 PASSWORD_FILE = SECRET_DIR / "postgres_password"
+# Warehouse (service `warehouse` của Compose): mật khẩu quản trị (secret của container, CLI nạp dùng)
+# và mật khẩu role đọc insight_reader (CLI nạp tạo role bằng file này).
+WAREHOUSE_SECRETS = (SECRET_DIR / "warehouse_admin_password", SECRET_DIR / "warehouse_reader_password")
 
 
 # Tạo file mới với quyền 600 và ghi nội dung UTF-8.
@@ -19,12 +22,26 @@ def write_private(path: Path, content: str) -> None:
         stream.write(content)
 
 
+def ensure_warehouse_secrets() -> list[str]:
+    """Tạo mật khẩu warehouse còn thiếu (quyền 600); file đã có được giữ nguyên."""
+    SECRET_DIR.mkdir(mode=0o700, exist_ok=True)
+    created = []
+    for path in WAREHOUSE_SECRETS:
+        if not path.exists():
+            write_private(path, secrets.token_hex(32) + "\n")
+            created.append(path.name)
+    return created
+
+
 # Tạo cấu hình Compose local, thư mục riêng tư và mật khẩu PostgreSQL ngẫu nhiên.
 # Giữ nguyên khi cả .env và secret đã có; dừng nếu chỉ tồn tại một trong hai.
 # Ghi UID/GID của người chạy vào .env để container có quyền ghi storage phù hợp.
+# Mật khẩu warehouse được bổ sung độc lập, kể cả khi cấu hình cũ đã tồn tại.
 def main() -> int:
     if ENV_FILE.exists() and PASSWORD_FILE.exists():
-        print("Cấu hình local đã tồn tại; giữ nguyên .env và database secret.")
+        created = ensure_warehouse_secrets()
+        print("Cấu hình local đã tồn tại; giữ nguyên .env và database secret."
+              + (" Đã tạo " + ", ".join(created) + " (quyền 600)." if created else ""))
         return 0
     if ENV_FILE.exists() or PASSWORD_FILE.exists():
         raise SystemExit("Chỉ có một trong hai file .env/secret; kiểm tra thủ công trước khi tiếp tục.")
@@ -43,7 +60,8 @@ def main() -> int:
         f"APP_UID={os.getuid()}\n"
         f"APP_GID={os.getgid()}\n",
     )
-    print("Đã tạo .env và .secrets/postgres_password (quyền 600); không commit hai file này.")
+    ensure_warehouse_secrets()
+    print("Đã tạo .env, .secrets/postgres_password và mật khẩu warehouse (quyền 600); không commit các file này.")
     return 0
 
 

@@ -21,5 +21,8 @@ class SourceConfig(StrictModel):
     # SHA-256 nội dung hợp đồng đóng gói mà cấu hình này đã kiểm (tùy chọn). Có ghim mà lệch thì
     # registry từ chối, để sửa hợp đồng không âm thầm đổi nghĩa của nguồn đang chạy.
     semantic_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # Nguồn là warehouse do `insightagent-load` công bố: evidence ghi lần nạp đang dùng
+    # (`meta.current_loads`), thiếu thông tin lần nạp thì từ chối truy vấn.
+    warehouse_lineage: bool = False
 
 

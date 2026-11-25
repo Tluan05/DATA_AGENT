@@ -18,6 +18,7 @@ DA_agent/
 │   │   ├── database/
 │   │   │   ├── catalog/             # Connection, schema, repositories, migrations
 │   │   │   ├── postgres/            # Metadata, policy, executor, worker nguồn live
+│   │   │   ├── warehouse/           # Spec bộ dữ liệu (Olist), loader ELT, CLI insightagent-load
 │   │   │   └── duckdb/              # CSV ingest, integrity, policy, executor, worker
 │   │   ├── evidence/                # Store và validation artifact
 │   │   ├── semantic/                # Hợp đồng ngữ nghĩa đóng gói (contracts/*.toml) và loader

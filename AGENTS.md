@@ -53,8 +53,9 @@ công cụ tính toán, LLM chỉ lập kế hoạch và diễn giải.
 
 - Kết luận định lượng phải truy được về evidence. Nguồn file giữ `result_id`, dataset/version, SQL
   và checksum CSV/DuckDB. Nguồn PostgreSQL live giữ `result_id`, source/schema/semantic revision,
-  SQL, thời điểm và checksum artifact kết quả; không coi checksum artifact là checksum DB hoặc thời
-  điểm query là độ mới upstream. Giữ cảnh báo kết quả bị cắt; không tạo số liệu giả.
+  SQL, thời điểm và checksum artifact kết quả; nguồn warehouse thêm `lineage` (load_id, manifest SHA-256
+  của lần nạp đã đọc). Không coi checksum artifact là checksum DB hoặc thời điểm query là độ mới
+  upstream. Giữ cảnh báo kết quả bị cắt; không tạo số liệu giả.
 - Evidence là artifact bất biến: ghi nguyên tử, không ghi đè `result_id` đã có, đọc/ghi UTF-8.
 - Giữ nguyên byte raw data/snapshot; version mới không ghi đè version cũ. Không tự xóa trùng, điền
   thiếu, đảo dấu âm hoặc làm mất số 0 đầu của mã.
@@ -136,6 +137,7 @@ Chạy từ gốc repository. Dùng `.venv` hiện có; chỉ tạo/cài khi c�
 | Cài môi trường | `python3 -m venv .venv`, rồi `.venv/bin/python -m pip install -r requirements-dev.txt`; frontend: `cd frontend && npm ci` |
 | Chạy API local | `.venv/bin/uvicorn insightagent.api:create_app --factory --host 127.0.0.1 --port 8000` |
 | Chạy frontend | `cd frontend && npm run dev`, mở `http://127.0.0.1:5173` |
+| Nạp warehouse | `docker compose up -d warehouse`, rồi `.venv/bin/insightagent-load olist --source data/olist --port 5434 --database warehouse --user postgres --password-file .secrets/warehouse_admin_password --reader-password-file .secrets/warehouse_reader_password` ([chi tiết](docs/engineering/warehouse.md)) |
 | Kiểm nhanh | `.venv/bin/python scripts/run_checks.py quick` (thêm `--area backend` hoặc `--area frontend`) |
 | Trước bàn giao/CI | `.venv/bin/python scripts/run_checks.py regression` (cần Docker và `postgres:17-alpine`) |
 

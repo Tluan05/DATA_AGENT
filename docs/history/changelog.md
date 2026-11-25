@@ -286,3 +286,23 @@ Giai đoạn P1 của [kế hoạch hợp nhất một luồng database](../prod
   đáp án, wheel, 9 PostgreSQL integration) và `model-smoke` 6/6 với Groq đạt. Không chạy lại bộ
   coverage với Groq vì request gửi model không đổi (tiết kiệm hạn mức).
 
+## Warehouse PostgreSQL và CLI nạp Olist — 25/11/2026
+
+Giai đoạn P2 của [kế hoạch hợp nhất một luồng database](../product/ke_hoach_hop_nhat_database.md).
+Chi tiết: [warehouse và nạp Olist](../engineering/warehouse.md).
+
+- Thêm `database/warehouse/`: spec bộ dữ liệu (file nguồn ghim SHA-256, header, bảng có kiểu, PK/FK,
+  luật chất lượng), spec Olist và loader ELT; CLI `insightagent-load` (entrypoint mới trong
+  `pyproject.toml`). Loader COPY nguyên văn vào `raw_olist`, dựng `olist` có kiểu trong schema tạm, kiểm
+  chất lượng rồi đổi tên schema trong cùng transaction; ghi lineage ở `meta` (`load_batches`,
+  `load_files`, `dq_results`, view `current_loads`). Nạp lại cùng bộ file thì bỏ qua.
+- Service `warehouse` trong Docker Compose (PostgreSQL 17, volume riêng, cổng 127.0.0.1:5434);
+  `scripts/setup_env.py` tạo thêm mật khẩu warehouse. Role đọc `insight_reader` do CLI tạo (secret file
+  của Compose giữ quyền 600 của host nên script init trong container không đọc được).
+- Evidence nguồn live có thêm `lineage` (load_id, manifest SHA-256, thời điểm công bố) khi cấu hình nguồn
+  bật `warehouse_lineage`; worker đọc trong cùng snapshot với truy vấn, thiếu thì `SOURCE_LINEAGE`.
+- Nạp Olist thật vào PostgreSQL tạm: khoảng 7 giây, số dòng 8 bảng khớp file nguồn, 1 cảnh báo (13 sản
+  phẩm thuộc 2 ngành chưa có bản dịch); nạp lại trả `skipped`; role đọc không đọc được raw/meta.
+- Test: 6 unit (`test_warehouse_spec.py`), 2 integration (`test_warehouse.py`, database/role tạm trong
+  container demo cô lập).
+

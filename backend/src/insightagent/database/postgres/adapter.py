@@ -111,6 +111,25 @@ def json_cell(value):
     raise LiveError("RESULT_TYPE", "Kiểu dữ liệu kết quả chưa được hỗ trợ")
 
 
+def read_lineage(connection, config: SourceConfig) -> dict | None:
+    """Lần nạp đang công bố của schema nguồn, đọc trong cùng transaction/snapshot với truy vấn.
+
+    Chỉ áp dụng nguồn `warehouse_lineage`; thiếu view hoặc chưa có lần nạp công bố thì từ chối với
+    `SOURCE_LINEAGE` thay vì ghi evidence không truy được về file nguồn.
+    """
+    if not config.warehouse_lineage:
+        return None
+    try:
+        with connection.transaction():
+            row = connection.execute("SELECT load_id, manifest_sha256, published_at FROM meta.current_loads "
+                                     "WHERE target_schema = %s", (config.schema_name,)).fetchone()
+    except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName, psycopg.errors.InsufficientPrivilege):
+        row = None
+    if row is None:
+        raise LiveError("SOURCE_LINEAGE", "Không đọc được lần nạp đang công bố của warehouse")
+    return {"load_id": row[0], "manifest_sha256": row[1], "published_at": row[2].isoformat()}
+
+
 def fetch_bounded(connection, sql: str, row_limit: int, byte_limit: int) -> dict:
     # Cursor server tránh fetchall vô hạn; LIMIT ngoài chỉ giới hạn output, không thay semantics aggregate.
     with connection.cursor(name="insightagent_result") as cursor:

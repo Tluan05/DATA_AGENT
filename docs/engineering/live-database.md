@@ -158,6 +158,9 @@ fixture, không dùng làm danh tính DB. Stop/start nguồn cũ không thay sou
 Không lấy toàn bộ dữ liệu hoặc đáp án benchmark vào context. Metadata được lấy lại
 từ DB; mặc định không đưa mẫu record vào prompt.
 
+Dữ liệu thật (Olist) nằm trong warehouse PostgreSQL riêng, nạp bằng CLI `insightagent-load`; evidence
+của nguồn warehouse ghi lần nạp đã đọc. Xem [warehouse và nạp Olist](warehouse.md).
+
 ## API, MCP và run
 
 API mới: `GET /sources`, `GET /sources/{id}/tables`, `POST /sources/{id}/context`,

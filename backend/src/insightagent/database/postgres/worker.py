@@ -1,7 +1,7 @@
 """Process đọc nguồn live; chỉ process cha được ghi evidence."""
 import json
 import sys
-from insightagent.database.postgres.adapter import read_connection, inspect_schema, fetch_bounded
+from insightagent.database.postgres.adapter import read_connection, inspect_schema, fetch_bounded, read_lineage
 from insightagent.database.config import SourceConfig
 from insightagent.domain.models import LiveError
 from insightagent.database.postgres.policy import validate_live_sql
@@ -22,6 +22,9 @@ def main() -> None:
             sql = validate_live_sql(payload["sql"], context, payload["metric"])
             result = fetch_bounded(connection, sql, payload["row_limit"], payload["byte_limit"])
             result["sql"] = sql
+            # Cùng snapshot REPEATABLE READ với truy vấn: lần nạp ghi vào evidence đúng là bản đã đọc.
+            if (lineage := read_lineage(connection, config)) is not None:
+                result["lineage"] = lineage
         print(json.dumps({"data": result}, ensure_ascii=False, allow_nan=False))
     except LiveError as exc:
         print(json.dumps({"error": {"code": exc.code, "message": exc.message}}))

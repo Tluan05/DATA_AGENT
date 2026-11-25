@@ -17,6 +17,27 @@ services:
     secrets:
       - db_password
 
+  # Warehouse dữ liệu phân tích (Olist...), tách hẳn khỏi DB catalog `db`. Nạp bằng CLI
+  # `insightagent-load` từ máy host qua cổng chỉ bind localhost; CLI tạo role chỉ đọc
+  # insight_reader (mật khẩu .secrets/warehouse_reader_password) cho Agent.
+  warehouse:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/warehouse_admin_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d warehouse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "127.0.0.1:${WAREHOUSE_PORT:-5434}:5432"
+    volumes:
+      - warehouse_data:/var/lib/postgresql/data
+    secrets:
+      - warehouse_admin_password
+
   api:
     build: .
     depends_on:
@@ -49,9 +70,12 @@ services:
 
 volumes:
   postgres_data:
+  warehouse_data:
 
 secrets:
   db_password:
     file: ./.secrets/postgres_password
   groq_api_key:
     file: ./.secrets/groq_api_key
+  warehouse_admin_password:
+    file: ./.secrets/warehouse_admin_password

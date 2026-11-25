@@ -141,6 +141,7 @@ cho nguồn PostgreSQL.
 | `SQL_COLUMN` | Cột thiếu hoặc mơ hồ so với context đã chọn |
 | `METRIC_UNMAPPED` | Metric không có trong hợp đồng ngữ nghĩa của nguồn, hoặc nguồn chưa bật KPI (chưa ánh xạ, chưa phê duyệt, hay hợp đồng lệch `semantic_version`). Nguồn chưa bật KPI còn bị chặn mọi `SUM`/`AVG`, kể cả khi gắn nhãn `inspect` |
 | `METRIC_POLICY` | SQL vi phạm guard KPI của hợp đồng (điều kiện hợp lệ, một currency, aggregate trực tiếp đúng cột, grain JOIN) |
+| `SOURCE_LINEAGE` | Nguồn warehouse không đọc được lần nạp đang công bố (`meta.current_loads`); không ghi evidence thiếu nguồn gốc |
 | `RESULT_TYPE` | Kết quả có kiểu cột chưa hỗ trợ serialize (vd. uuid, json, array, interval) |
 | `RESULT_CHANGED` | Checksum artifact kết quả đã lưu không khớp nội dung |
 | `RESULT_INVALID` | Artifact kết quả không đúng hợp đồng evidence |
@@ -153,6 +154,10 @@ nguồn, cùng nội dung với `semantics` của `get_source_context`. Agent c�
 chọn bảng (prompt và bảng gốc của metric). Guard KPI của policy PostgreSQL đọc từ hợp đồng này,
 không gắn cứng tên bảng/cột của nguồn demo; xem
 [quyết định kiến trúc](architecture-decisions.md).
+
+Output của `execute_source_sql` có thêm `lineage` (có thể `null`): với nguồn warehouse
+(`warehouse_lineage`), đó là lần nạp đã đọc (`load_id`, `manifest_sha256`, `published_at`); xem
+[warehouse](warehouse.md#lineage-trong-evidence).
 
 Khởi động/kết nối thất bại và tool call mất transport được client chuyển thành `MCPConnectionError`.
 Không tự retry: execute_sql đọc dataset nhưng **ghi evidence mới**, vì vậy công bố

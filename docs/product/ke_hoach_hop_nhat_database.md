@@ -94,6 +94,10 @@ model không đổi.
 
 ### P2 — Warehouse và pipeline nạp Olist (vừa)
 
+**Trạng thái: hoàn thành 25/11/2026.** Khác dự kiến: cổng warehouse mặc định 5434 (5433 thường bị dùng);
+role đọc do CLI tạo bằng `--reader-password-file`; lineage nằm trong trường `lineage` của evidence. Xem
+[warehouse và nạp Olist](../engineering/warehouse.md).
+
 - Service `warehouse` trong Docker Compose (PostgreSQL 17, volume riêng); tách hẳn khỏi DB catalog.
 - CLI `insightagent-load olist --source data/olist`:
   1. Kiểm SHA-256 từng file theo manifest; trùng lần nạp thành công trước thì bỏ qua (idempotent).
