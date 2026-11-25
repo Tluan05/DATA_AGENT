@@ -43,3 +43,17 @@ Xem [hợp đồng và hướng dẫn MCP](mcp-tools.md) để chạy và nghi�
 - Đây là thay thế đường sinh SQL của workflow demo, không phải framework nhiều
   Agent, hỗ trợ mọi DB/schema hoặc công cụ SQL tùy ý. API/MCP và luồng CSV giữ
   ranh giới service cũ.
+
+## Một luồng database và semantic layer — 25/11/2026
+
+- Bỏ luồng CSV (upload → DuckDB → người dùng tự viết SQL). Dữ liệu được nạp vào PostgreSQL
+  "warehouse" bằng pipeline quản trị (CLI ELT: `raw` nguyên văn → `core` có kiểu/PK/FK → kiểm chất
+  lượng, ghi lineage SHA-256 file nguồn). Người dùng cuối chỉ hỏi đáp qua Agent trên nguồn database.
+- Hiểu nghiệp vụ tách khỏi code lõi thành **hợp đồng ngữ nghĩa** theo từng nguồn (thực thể, nhãn
+  tiếng Việt, vai trò cột, metric KPI, điều kiện bắt buộc, giới hạn). Grammar, grounding, compiler,
+  SQL policy, prompt và renderer đọc hợp đồng; thêm nguồn mới không sửa code lõi.
+- Database demo `retail` giả lập giữ làm nguồn test/benchmark có đáp án chuẩn; Olist là dữ liệu thật
+  đầu tiên. KPI của nguồn thật chỉ bật khi hợp đồng có `business_approved=true`.
+- Thứ tự triển khai giữ ứng dụng luôn có một đường dữ liệu hoạt động: semantic layer (không đổi hành
+  vi) → warehouse Olist → Agent trên Olist → gỡ luồng CSV. Xem
+  [kế hoạch hợp nhất](../product/ke_hoach_hop_nhat_database.md).
