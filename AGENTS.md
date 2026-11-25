@@ -9,9 +9,8 @@ InsightAgent là dịch vụ phân tích dữ liệu bán lẻ chạy local theo
 công cụ tính toán, LLM chỉ lập kế hoạch và diễn giải.
 
 - **Nguồn file:** CSV → snapshot bất biến → DuckDB theo version; SQL chỉ đọc chạy trong worker cách ly.
-- **Nguồn live:** PostgreSQL chỉ đọc. Agent LangGraph + LLM chọn trong `.env` (Groq qua API,
-  hoặc Ollama `qwen3:4b` local) chọn bảng, điền `QueryPlan`; backend grounding và compiler sinh SQL;
-  tool gọi qua MCP stdio.
+- **Nguồn live:** PostgreSQL chỉ đọc. Agent LangGraph + LLM Groq qua API (model trong `.env`) chọn
+  bảng, điền `QueryPlan`; backend grounding và compiler sinh SQL; tool gọi qua MCP stdio.
 - **Nền tảng:** FastAPI chỉ localhost; catalog SQLite (local) hoặc PostgreSQL (Compose) qua
   SQLAlchemy/Alembic; SQL policy bằng sqlglot; frontend React + TypeScript + Vite.
 - **Phiên bản:** Python 3.12 theo `.python-version` (tối thiểu 3.11); Node theo [frontend](frontend/README.md).
@@ -85,12 +84,12 @@ công cụ tính toán, LLM chỉ lập kế hoạch và diễn giải.
 - Câu hỏi chưa chứng minh đủ điều kiện thì hỏi lại, không âm thầm chạy truy vấn rộng hơn.
 - Ràng buộc structured output (`agent/planning/schema.py`) và grounding phải dùng chung helper trong
   `agent/planning/grammar.py`, để schema không ép model sinh giá trị mà grounding chắc chắn từ chối.
-- LLM chọn bằng `INSIGHTAGENT_LLM_PROVIDER`/`INSIGHTAGENT_LLM_MODEL` trong `.env` (`ollama` | `groq`);
-  cloud dùng adapter `agent/providers/openai_compatible.py`, endpoint cố định theo provider.
-  Không fallback tự động giữa provider, không tự đổi provider/model. API key chỉ nằm trong
-  `.secrets/<provider>_api_key`, chỉ đọc ở composition root (`bootstrap.model_factory_from_settings`),
-  không vào prompt, log, trace hay output benchmark. Chỉ gửi model câu hỏi, schema và kế hoạch; không
-  gửi dòng dữ liệu hay kết quả truy vấn. Đổi nội dung prompt thì tăng `PROMPT_VERSION`.
+- LLM duy nhất là Groq qua adapter `agent/providers/groq.py` (endpoint cố định); model chọn bằng
+  `INSIGHTAGENT_LLM_MODEL` trong `.env`, không tự đổi model hay thêm provider khác. API key chỉ nằm
+  trong `.secrets/groq_api_key` (Compose: Docker secret), chỉ đọc ở composition root
+  (`bootstrap.model_factory_from_settings`), không vào prompt, log, trace hay output benchmark. Chỉ
+  gửi model câu hỏi, schema và kế hoạch; không gửi dòng dữ liệu hay kết quả truy vấn. Output vi phạm
+  schema (`LLM_SCHEMA_CONFLICT`) dẫn tới hỏi lại, không truy vấn. Đổi nội dung prompt thì tăng `PROMPT_VERSION`.
 - Regression dùng fake LLM/tools. Chất lượng model thật chỉ lấy từ báo cáo benchmark tương ứng.
 
 ## Lỗi và hợp đồng API/MCP
@@ -160,7 +159,7 @@ và [hướng dẫn test](docs/engineering/testing.md).
 - Backend test dùng `unittest`, không dùng pytest. Giữ ba lệnh discover riêng và `-t backend`;
   không discover cả `backend/tests` vì sẽ kéo integration chưa cấu hình.
 - Lỗi đã sửa cần test tái hiện. Không skip test hoặc sửa endpoint để che lỗi môi trường; báo đúng
-  lỗi và giới hạn. Thiếu LLM (Ollama hoặc API key), Docker hoặc PostgreSQL thử nghiệm là giới hạn phải nêu, không phải đạt.
+  lỗi và giới hạn. Thiếu API key Groq/mạng, Docker hoặc PostgreSQL thử nghiệm là giới hạn phải nêu, không phải đạt.
 - Chỉ sửa tài liệu thì kiểm link, lệnh và tính nhất quán; không cần toàn bộ test suite.
 
 ## Tài liệu đọc theo tác vụ
@@ -172,7 +171,7 @@ Chỉ đọc phần liên quan; dùng [mục lục](docs/index.md) để tìm th
 | Cấu trúc module, import, bootstrap, đóng gói | [Cấu trúc sản phẩm](docs/engineering/project-structure.md), [hướng dẫn phát triển](docs/engineering/development.md) |
 | Phạm vi sản phẩm, KPI, nghiệp vụ | [Hợp đồng V1](docs/product/v1_contract.md) |
 | SQL, integrity, MCP | [MCP](docs/engineering/mcp-tools.md), [quyết định kiến trúc](docs/engineering/architecture-decisions.md), [checksum/worker](docs/engineering/development.md#checksum-duckdb-và-timeout-worker-21102026) |
-| Nguồn PostgreSQL demo, Ollama, Agent live | [Hướng dẫn nguồn live](docs/engineering/live-database.md) |
+| Nguồn PostgreSQL demo, LLM Groq, Agent live | [Hướng dẫn nguồn live](docs/engineering/live-database.md) |
 | Agent, workflow, đánh giá model | [Giai đoạn 5](docs/product/roadmap/phase-05-agent-workflow.md) và hợp đồng V1 |
 | Cài đặt, chạy, lỗi môi trường | [Hướng dẫn phát triển](docs/engineering/development.md) |
 | Runner test, báo cáo test | [Chạy test và báo cáo](docs/engineering/testing.md) |

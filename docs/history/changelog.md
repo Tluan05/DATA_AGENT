@@ -223,3 +223,24 @@ Xem [hướng dẫn](../engineering/testing.md) và [báo cáo](../reports/toi_u
   bị bỏ (Ollama) — chưa sửa gốc.
 - Kiểm chứng: 218 unit, 16 HTTP/MCP contracts đạt. Benchmark Groq ghép 40 case trước và 12 case sau bản
   sửa xung đột schema (gần chạm hạn mức token/ngày); chưa chạy PostgreSQL integration.
+
+## Gỡ Ollama, Groq là LLM duy nhất — 25/11/2026
+
+- Xóa `agent/providers/ollama.py` và đổi adapter `openai_compatible.py` thành `agent/providers/groq.py`
+  (`GroqModel`, endpoint cố định). Bỏ khái niệm chọn provider: `.env` chỉ còn `INSIGHTAGENT_LLM_MODEL`;
+  đặt `INSIGHTAGENT_LLM_PROVIDER` khác `groq` bị từ chối để không âm thầm gửi câu hỏi lên cloud.
+- Key Groq đọc ở lượt chat đầu tiên (`bootstrap.model_factory_from_settings`): API vẫn khởi động và
+  phục vụ CSV/xem dữ liệu khi chưa có key; lượt chat báo `LLM_CONFIG`.
+- Benchmark bỏ phần riêng Ollama (đo cold start, VRAM `/api/ps`, `latency_by_cache.json`, cờ
+  `--cold-start`, `--provider`); runner, `live_smoke.py`, `run_live_api.py` bỏ cờ provider. Docker
+  Compose mount key thành secret `groq_api_key`.
+- Test: xóa `test_ollama.py`, chuyển các kiểm tra schema/an toàn sang `test_groq.py`; cập nhật test
+  kiến trúc, cấu hình và benchmark theo Groq. Tài liệu hiện hành và AGENTS.md cập nhật theo Groq-only;
+  báo cáo/lịch sử cũ giữ nguyên.
+- Sửa follow-up với Groq: `gpt-oss-20b` trả `metric: inspect` cho "Còn tháng 2/2026?" khoảng 3/4
+  lần nên grounding hỏi lại. Thêm helper `grammar.expected_metric` dùng chung cho grounding và
+  structured output; schema ghim enum `metric` khi metric đã xác định (tường minh hoặc kế thừa),
+  đúng quy tắc "schema không ép model sinh giá trị mà grounding chắc chắn từ chối". Sau sửa: 4/4 lần
+  đúng; `model-smoke` 6/6 lượt đạt (2,4–6,5 giây/lượt). Chưa chạy lại bộ coverage sau bản sửa này.
+- Kiểm chứng: `regression` (214→215 unit, 16 contracts, 21 frontend, typecheck, hai baseline 18 đáp án,
+  pip check, wheel, build, 9 PostgreSQL integration) và `model-smoke` với Groq đạt; Compose config hợp lệ.

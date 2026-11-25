@@ -1,6 +1,5 @@
 import sys
 from tests.helpers.paths import ROOT
-from pathlib import Path
 import unittest
 sys.path.insert(0, str(ROOT / "evaluation"))
 from live_cases import cases, expected, expected_turns

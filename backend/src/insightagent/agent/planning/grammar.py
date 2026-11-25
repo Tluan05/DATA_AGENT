@@ -354,9 +354,20 @@ def _requires_literal(text: str, terms: tuple[str, ...]) -> bool:
     """Nhãn có giá trị ngay sau nó bắt buộc có filter; nhãn grouping/projection thì không."""
     return any(_literal_required_after(text[match.end():]) for match in _field_matches(text, terms))
 
+def expected_metric(question: str, previous: dict) -> str | None:
+    """Metric duy nhất grounding chấp nhận: metric nêu tường minh trong câu, nếu không thì metric
+    đã xác nhận của lượt trước; None khi chưa xác định được (grounding sẽ hỏi lại).
+
+    Structured output và grounding dùng chung helper này: schema ghim enum `metric` theo giá trị
+    này, nên model không sinh được metric mà grounding chắc chắn từ chối. Ví dụ follow-up "Còn
+    tháng 2/2026?" phải giữ `revenue` của lượt trước; trước đây model hay trả `inspect`.
+    """
+    return _requested_metric(plain(question)) or previous.get("metric")
+
+
 def _planned_metric_and_base(text: str, previous: dict, context: SourceContext) -> tuple[str | None, str]:
     """Metric và bảng gốc dự kiến từ câu đã plain(), fallback về kế hoạch lượt trước."""
-    metric = _requested_metric(text) or previous.get("metric")
+    metric = expected_metric(text, previous)
     entity = _requested_entity(text)
     base = next((table.name for table in context.tables if table.name.endswith("." + str(entity))),
                 previous.get("query_plan", {}).get("table", ""))

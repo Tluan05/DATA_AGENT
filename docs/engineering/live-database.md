@@ -1,8 +1,8 @@
-# MVP nguồn PostgreSQL và Agent local — cập nhật 06/11/2026
+# MVP nguồn PostgreSQL và Agent — cập nhật 25/11/2026
 
-Đường live đã được bổ sung bên cạnh nguồn CSV. Workflow dùng LangGraph và Ollama
-`qwen3:4b`; chất lượng model phải đọc trong báo cáo đánh giá, không suy từ tests
-fake LLM. API chỉ dành cho localhost/một người dùng, một process.
+Đường live đã được bổ sung bên cạnh nguồn CSV. Workflow dùng LangGraph và LLM Groq
+(`openai/gpt-oss-20b` qua API; trước 25/11/2026 là Ollama `qwen3:4b` local); chất lượng
+model phải đọc trong báo cáo đánh giá, không suy từ tests fake LLM. API chỉ dành cho localhost/một người dùng, một process.
 
 ## Module runtime sau khi tổ chức lại backend
 
@@ -10,7 +10,7 @@ Mọi thành phần vẫn chạy trong một package `insightagent` dưới
 `backend/src/insightagent/`. HTTP dùng `api/app.py` và `api/routes/`; MCP dùng
 `mcp/server.py`, `mcp/client.py`, `mcp/contracts.py` và `mcp/tools/`. Hai lớp chuyển
 hợp đồng đều gọi `services/`, không gọi vòng qua HTTP. `agent/` chỉ dùng model/tool
-ports; adapter Ollama ở `agent/providers/ollama.py`, compiler/grounding ở
+ports; adapter Groq ở `agent/providers/groq.py`, compiler/grounding ở
 `agent/planning/`, renderer ở `agent/answers.py`.
 
 `database/catalog/` giữ schema/repository/migrations của ứng dụng;
@@ -94,14 +94,10 @@ Mật khẩu khác demo tmpfs cũ; cập nhật mật khẩu trong DBeaver từ 
   --data-root /tmp/insightagent-live-storage --port 8001
 ```
 
-Ollama cần phục vụ local ở `127.0.0.1:11434` và đã có `qwen3:4b`. Không tự sửa driver
-GPU, không có cloud fallback. Runtime gửi `think=false`, temperature 0, context
-4096 và output tối đa 768 token. Input dùng ngân sách byte bảo thủ, kể cả schema
-đầu ra, để không cắt mất schema/quy tắc. Một số câu/context dài có thể bị từ chối.
-Adapter truyền JSON Schema vào cả `format` và system prompt, rồi kiểm lại bằng
-Pydantic theo [hướng dẫn Ollama](https://docs.ollama.com/capabilities/structured-outputs).
-Ngân sách byte tính cả schema được đưa vào prompt. JSON hợp lệ không chứng minh
-nghĩa truy vấn đúng.
+Agent cần API key Groq trong `.secrets/groq_api_key` (xem mục "LLM: Groq" bên dưới).
+Runtime gửi temperature 0, output tối đa 2048 token và structured output strict; payload
+gửi đi giới hạn 12.000 byte. JSON hợp lệ không chứng minh nghĩa truy vấn đúng; kết quả vẫn
+được kiểm lại bằng Pydantic, grounding và SQL policy.
 
 Ở terminal khác:
 
@@ -234,39 +230,45 @@ Checksum artifact **không** xác minh toàn bộ database; thời điểm query
 minh độ mới upstream. Không có upstream watermark thì để null. Không cam kết tái tạo
 trạng thái DB cũ từ SQL/thời gian; kết quả đã lưu là bằng chứng của lần đọc đó.
 
-## Chọn LLM: API cloud hoặc Ollama local (25/11/2026)
+## LLM: Groq (25/11/2026)
 
-Agent dùng LLM theo `.env`; mọi điểm chạy (API `uvicorn ... --factory`, `run_live_api.py`,
-`smoke_local_agent.py`, runner `benchmark`/`model-smoke`/`browser`) đọc chung cấu hình này.
+Groq là LLM duy nhất của Agent (Ollama local đã gỡ bỏ). Mọi điểm chạy (API `uvicorn ... --factory`,
+`run_live_api.py`, `smoke_local_agent.py`, Docker Compose, runner `benchmark`/`model-smoke`/`browser`)
+đọc chung cấu hình này.
 
 ```bash
 # .env — không ghi key ở đây
-INSIGHTAGENT_LLM_PROVIDER=groq          # ollama | groq
-INSIGHTAGENT_LLM_MODEL=openai/gpt-oss-20b
+INSIGHTAGENT_LLM_MODEL=openai/gpt-oss-20b   # bỏ trống để dùng model mặc định
 ```
 
 - **Key:** đặt trong `.secrets/groq_api_key` (một dòng, quyền 600;
-  `.secrets/` đã gitignore). Có thể trỏ file khác bằng `INSIGHTAGENT_LLM_API_KEY_FILE`. Key chỉ
-  được đọc ở composition root; runner che key khỏi log.
-- **Adapter:** `agent/providers/openai_compatible.py` gọi endpoint tương thích OpenAI cố định của
+  `.secrets/` đã gitignore). Có thể trỏ file khác bằng `INSIGHTAGENT_LLM_API_KEY_FILE`; Compose
+  mount key thành Docker secret `/run/secrets/groq_api_key`. Key chỉ được đọc ở composition root
+  (`bootstrap.model_factory_from_settings`), ở lượt chat đầu tiên: API vẫn phục vụ CSV/xem dữ liệu
+  khi chưa có key, còn lượt chat báo `LLM_CONFIG`. Runner che key khỏi log. Đặt
+  `INSIGHTAGENT_LLM_PROVIDER` khác `groq` (vd. `ollama` cũ) bị từ chối để không âm thầm gửi câu
+  hỏi lên cloud.
+- **Adapter:** `agent/providers/groq.py` gọi endpoint tương thích OpenAI cố định của
   Groq (`api.groq.com/openai/v1`), structured output `json_schema` strict (schema được chuyển sang dạng strict: mọi field nằm trong
   `required`, field tùy chọn vẫn cho phép `null`). Với `gpt-oss` trên Groq: `reasoning_effort=low`,
   `include_reasoning=false` để không nhận/lưu suy luận riêng.
-- **Thử lại:** lỗi tạm thời (429/5xx/mất kết nối) được thử lại tối đa 3 lần với backoff. Gọi model
+- **Thử lại:** lỗi tạm thời (429/5xx/mất kết nối) được thử lại tối đa 4 lần, chờ theo
+  `retry-after` (tối đa 20 giây) hoặc backoff tăng dần. Gọi model
   không có tác dụng phụ nên không thể tạo evidence trùng; `execute_source_sql` vẫn không retry.
 - **Dữ liệu gửi đi:** câu hỏi, tên bảng/cột và kế hoạch lượt trước. Model không nhận dòng dữ liệu
   hay kết quả truy vấn.
-- **Không fallback:** provider lỗi thì run thất bại có mã (`LLM_RATE_LIMITED`, `LLM_AUTH`,
-  `LLM_UNAVAILABLE`, `LLM_REQUEST_REJECTED`), không tự chuyển sang provider khác.
+- **Mã lỗi:** Groq lỗi thì run thất bại có mã (`LLM_RATE_LIMITED`, `LLM_AUTH`, `LLM_CONFIG`,
+  `LLM_UNAVAILABLE`, `LLM_REQUEST_REJECTED`, `LLM_INVALID_OUTPUT`, `LLM_OUTPUT_LIMIT`).
 - **Xung đột schema:** Groq kiểm schema sau khi sinh và trả `json_validate_failed` khi model cần một
   trường mà schema cấm (vd. điều kiện lọc grammar chưa nhận ra). Adapter trả `LLM_SCHEMA_CONFLICT`;
   workflow chuyển thành **hỏi lại** ở bước chọn bảng hoặc lập kế hoạch, không truy vấn. Xem
   [báo cáo đánh giá 25/11](../reports/danh_gia_llm_api_2026-11-25.md).
-- **Gemini đã được thử và loại bỏ** (25/11/2026): hạn mức token miễn phí quá thấp và hay quá tải (503).
+- **Đã thử và loại bỏ** (25/11/2026): Gemini (hạn mức token miễn phí thấp, hay quá tải 503) và
+  Ollama `qwen3:4b` local (cần GPU; ép schema lúc sinh token khiến điều kiện lọc bị bỏ âm thầm).
 - **Hạn mức miễn phí** thay đổi thường xuyên; Groq giới hạn theo request/phút, token/phút và
   token/ngày cho từng model. Một lượt hỏi workflow dùng 2 lần gọi, khoảng 1–1,5K token.
-- Benchmark: `scripts/run_checks.py benchmark --suite coverage --mode workflow` (provider/model
-  mặc định theo `.env`, hoặc `--provider`/`--llm-model`). Metadata ghi provider/model, không ghi key.
+- Benchmark: `scripts/run_checks.py benchmark --suite coverage --mode workflow` (model mặc định
+  theo `.env`, hoặc `--llm-model`). Metadata ghi provider/model/endpoint, không ghi key.
 
 ## Hạn chế đã biết (rà soát 25/11/2026)
 
@@ -363,18 +365,16 @@ không chạy tới vẫn tính vào mẫu số), mỗi tỷ lệ kèm khoảng 
 
 Không so trực tiếp số của evaluator v3 với báo cáo v2 cũ. Suite challenge không được khẳng định là tập mù vì không xác
 minh toàn bộ lịch sử tiếp xúc. `freeze.json` được tạo độc quyền trước inference,
-ghi hash implementation/evaluator/suite, prompt/model digest, config và thứ tự
+ghi hash implementation/evaluator/suite, prompt, model Groq, config và thứ tự
 case; kiểm hash trong và cuối run. Không sửa code trong lúc benchmark đang chạy.
-`--seed 0 --shuffle` giúp tái lập thứ tự; `--cold-start` unload model trước từng
-case để đo cold start riêng. `latency_by_cache.json` tách cache quan sát. Runtime
-lưu whitelist size/VRAM/context length từ `/api/ps`; VRAM bằng 0 hoặc không có
-model resident không được coi là đã xác nhận CPU thuần. Oracle/fixture không đi
+`--seed 0 --shuffle` giúp tái lập thứ tự (seed cũng gửi cho Groq). Benchmark Ollama cũ
+có thêm đo cold start/VRAM; phần này đã gỡ cùng Ollama. Oracle/fixture không đi
 vào prompt/context. Xem [báo cáo cải tiến](../reports/cai_tien_2026-11-06.md).
 
 CI đã có workflow fake LLM, integration PostgreSQL và frontend; chưa có bằng chứng CI
 remote chạy cho đến khi repository được push theo yêu cầu riêng. Live benchmark không
-chạy mặc định trong CI. Docker Compose cũ chưa được mở rộng để truy cập Ollama trên host;
-đường được hỗ trợ cho MVP này là API chạy local theo script ở trên.
+chạy mặc định trong CI. Docker Compose dùng Groq qua secret `groq_api_key` (cần file
+`.secrets/groq_api_key`); đường chính cho MVP vẫn là API chạy local theo script ở trên.
 
 Việc chuyển folder/module thay đổi code hash. Benchmark/report frozen trước lần
 tổ chức lại vẫn là lịch sử của phiên bản đó; không đổi metadata hoặc coi điểm cũ

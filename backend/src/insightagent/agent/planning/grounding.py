@@ -9,7 +9,7 @@ from insightagent.agent.planning.grammar import (
     CURRENCY_CODES, FIELD_TERMS, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
     _literal_bound, _requested_entity, _requested_metric, _requires_literal, _word_pattern,
     _guard_boolean_request, _literal_required_after, _raw_span, _without_quoted_literals, plain, requested_currencies, requested_period,
-    ALL_CURRENCY_TERMS, carries_line_scope, without_line_scope,
+    ALL_CURRENCY_TERMS, carries_line_scope, expected_metric, without_line_scope,
 )
 
 
@@ -76,8 +76,8 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
         clarify("Bạn muốn dùng chỉ số nào để đánh giá?")
     old = previous.get("query_plan", {})
     explicit = _requested_metric(text)
-    expected_metric = explicit or previous.get("metric")
-    if not expected_metric or plan.metric != expected_metric:
+    metric = expected_metric(question, previous)
+    if not metric or plan.metric != metric:
         clarify("Kế hoạch chưa khớp chỉ số hoặc kiểu dữ liệu bạn yêu cầu; hãy xác nhận chỉ số/kiểu đọc.")
     entity = _requested_entity(text)
     metric_base = {"revenue": "order_lines", "quantity": "order_lines", "order_count": "orders"}.get(plan.metric)

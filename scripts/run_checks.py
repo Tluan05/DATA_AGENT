@@ -14,7 +14,6 @@ import re
 import signal
 import selectors
 import subprocess
-import sys
 import tempfile
 import time
 from uuid import uuid4
@@ -28,22 +27,22 @@ STATUSES = {"passed", "failed", "environment_error", "interrupted"}
 def clean_environment() -> dict[str, str]:
     """Không cho test kế thừa kết nối/storage thật; bootstrap luôn nhận đường dẫn riêng."""
     return {key: value for key, value in os.environ.items()
-            if not key.startswith(("INSIGHTAGENT_", "POSTGRES_", "PG", "OLLAMA_"))
+            if not key.startswith(("INSIGHTAGENT_", "POSTGRES_", "PG"))
             and key not in {"DATABASE_URL", "API_HOST", "API_PORT", "NODE_OPTIONS", "PYTHONPATH"}}
 
 
 def llm_defaults() -> dict[str, str]:
-    """Đọc riêng INSIGHTAGENT_LLM_PROVIDER/MODEL từ .env để chọn LLM mặc định; bỏ qua mọi khóa khác.
+    """Đọc riêng INSIGHTAGENT_LLM_MODEL từ .env để chọn model Groq mặc định; bỏ qua mọi khóa khác.
 
     Runner vẫn chạy test với môi trường sạch; giá trị này chỉ được truyền tường minh qua cờ
-    --provider/--llm-model của benchmark và smoke, không đưa cấu hình DB thật vào lượt chạy.
+    --llm-model của benchmark và smoke, không đưa cấu hình DB thật vào lượt chạy.
     """
     values = {}
     path = ROOT / ".env"
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
             key, _, value = line.strip().partition("=")
-            if key.strip() in {"INSIGHTAGENT_LLM_PROVIDER", "INSIGHTAGENT_LLM_MODEL"}:
+            if key.strip() == "INSIGHTAGENT_LLM_MODEL":
                 values[key.strip()] = value.split("#", 1)[0].strip().strip("\"'")
     return values
 
@@ -244,9 +243,8 @@ def execute(args: argparse.Namespace, run: CheckRun) -> None:
             if not run.command("docker-preflight", ["docker", "info", "--format", "{{.ServerVersion}}"], environment=True):
                 return
             # Che API key cloud khỏi mọi log của lượt chạy, kể cả khi thư viện in lỗi có header.
-            provider = getattr(args, "provider", "ollama")
-            key_file = ROOT / ".secrets" / f"{provider}_api_key"
-            if provider != "ollama" and key_file.is_file():
+            key_file = ROOT / ".secrets" / "groq_api_key"
+            if key_file.is_file():
                 run.secrets.append(key_file.read_text(encoding="utf-8").strip())
             for variant in range(3 if args.profile == "benchmark" else 1):
                 demo = temp / f"demo-{variant}"
@@ -262,11 +260,11 @@ def execute(args: argparse.Namespace, run: CheckRun) -> None:
             elif args.profile in {"model-smoke", "browser"}:
                 run.command(args.profile, [py, "scripts/checks/live_smoke.py", "--sources", str(demos[0] / "sources.json"),
                     "--output", str(run.output / "evidence/live"), "--demo", str(demos[0]),
-                    *(["--browser"] if args.profile == "browser" else []), "--provider", getattr(args, "provider", "ollama"),
+                    *(["--browser"] if args.profile == "browser" else []),
                     *(["--llm-model", args.llm_model] if getattr(args, "llm_model", None) else [])], timeout=1500)
             else:
                 command = [py, "evaluation/run_live_benchmark.py", "--report-events", "--output", str(run.output / "evidence/benchmark"),
-                    "--split", args.split, "--mode", args.mode, "--suite", args.suite, "--provider", getattr(args, "provider", "ollama")]
+                    "--split", args.split, "--mode", args.mode, "--suite", args.suite]
                 if getattr(args, "llm_model", None):
                     command += ["--llm-model", args.llm_model]
                 for demo in demos:
@@ -303,11 +301,8 @@ def main() -> int:
     parser.add_argument("--suite", choices=["legacy", "release", "coverage"], default="legacy")
     parser.add_argument("--limit", type=int)
     defaults = llm_defaults()
-    parser.add_argument("--provider", choices=["ollama", "groq"],
-                        default=(defaults.get("INSIGHTAGENT_LLM_PROVIDER") or "ollama").lower(),
-                        help="LLM cho benchmark/smoke (mặc định theo .env); API cloud đọc key từ .secrets/<provider>_api_key")
     parser.add_argument("--llm-model", default=defaults.get("INSIGHTAGENT_LLM_MODEL") or None,
-                        help="Model của provider (mặc định theo .env)")
+                        help="Model Groq cho benchmark/smoke (mặc định theo .env); key đọc từ .secrets/groq_api_key")
     args = parser.parse_args()
     if args.area != "all" and args.profile != "quick":
         parser.error("--area chỉ dành cho quick; regression luôn chạy đầy đủ")
@@ -323,7 +318,7 @@ def main() -> int:
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     metadata["benchmark_options"] = ({"split": args.split, "mode": args.mode, "suite": args.suite,
         "limit": args.limit, "full_suite_requested": args.limit is None and args.split == "all",
-        "provider": args.provider, "llm_model": args.llm_model}
+        "llm_model": args.llm_model}
         if args.profile == "benchmark" else None)
     write_json(metadata_path, metadata)
     try:

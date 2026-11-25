@@ -1,4 +1,4 @@
-"""Chạy một câu qua LLM đã cấu hình (.env: Ollama/Groq) + MCP + PostgreSQL thật; lưu evidence ở output riêng."""
+"""Chạy một câu qua Groq (model theo .env) + MCP + PostgreSQL thật; lưu evidence ở output riêng."""
 import argparse
 import asyncio
 import json
@@ -18,7 +18,7 @@ async def run(args):
     # Bootstrap và đóng pool trước khi process MCP mở catalog của lượt smoke.
     with create_services(args.output, configs=configs):
         pass
-    # Chỉ nạp .env để chọn LLM; nguồn/catalog vẫn là output riêng của lượt smoke.
+    # Chỉ nạp .env để chọn model Groq; nguồn/catalog vẫn là output riêng của lượt smoke.
     load_dotenv()
     model = model_factory_from_settings(llm_settings_from_env())()
     async with connect(args.output, sources_config=args.sources) as client:

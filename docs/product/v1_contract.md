@@ -47,6 +47,14 @@ demo riêng. Sáu lượt model đạt các đáp án/trạng thái được ki�
 mỗi lượt. Đây là smoke nhỏ, chưa thay điểm benchmark frozen hoặc chứng minh đạt
 held-out 80%. Xem [báo cáo runtime](../reports/kiem_chung_runtime_2026-11-07.md).
 
+**Cập nhật 25/11/2026:** LLM của Agent chuyển từ Ollama `qwen3:4b` local sang Groq
+`openai/gpt-oss-20b` qua API; Ollama và Gemini đã gỡ khỏi code. Model chỉ nhận câu hỏi,
+schema và kế hoạch, không nhận dòng dữ liệu; key nằm trong `.secrets/groq_api_key`. Output
+vi phạm schema dẫn tới hỏi lại thay vì báo lỗi. Thêm bộ câu hỏi độ phủ (52 case: hỏi tự nhiên,
+câu hỏi hệ thống, prompt injection) và chỉ số đánh giá kèm khoảng tin cậy. Trên bộ này Groq
+không trả sai số liệu nào (16/16), độ phủ 52%; chưa đạt mục tiêu 80%. Xem
+[báo cáo đánh giá](../reports/danh_gia_llm_api_2026-11-25.md).
+
 1. Tải CSV UTF-8 có header, tối đa 128 MiB và 100 cột. Server tạo `dataset_id`, lưu file dưới đường dẫn do server cấp và ghi SHA-256. Tên cột được chuẩn hóa; tên trùng sau chuẩn hóa hoặc record lệch số ô bị từ chối.
 2. Mỗi lần tải thêm vào cùng dataset tạo một version mới. Metadata nằm trong SQLite khi chạy local hoặc PostgreSQL khi chạy Compose; dữ liệu phân tích của mỗi version nằm trong DuckDB riêng. File nguồn được giữ nguyên byte.
 3. Truy vấn V1 chỉ nhận một `SELECT` trên bảng `records`, không có JOIN, CTE, subquery, lệnh ghi hay hàm đọc file/network. Kết quả trả tối đa 500 dòng, mặc định 100, payload/evidence tối đa 2 MiB; vượt byte trả lỗi, không cắt ô. Có `result_id`, `dataset_version` và hash nguồn. Evidence JSON được lưu trên máy local.

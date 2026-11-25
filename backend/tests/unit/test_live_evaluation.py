@@ -18,7 +18,7 @@ from uuid import uuid4
 sys.path.insert(0, str(ROOT / "evaluation"))
 from live_cases import cases
 from live_verification import TABLE_COLUMNS, RELATIONSHIPS, fixture_snapshot, verify_source, verify_sources
-from run_live_benchmark import evaluate, model_residency, summarize, summarize_cache_latency
+from run_live_benchmark import evaluate, summarize
 from live_scoring import compare_result, score_turn
 from insightagent.database.postgres.demo import demo_rows, semantic_contract
 from insightagent.database.config import SourceConfig
@@ -141,94 +141,53 @@ class EvaluationSummaryTests(unittest.TestCase):
         self.assertFalse(score_turn(outcome, {"status": "unsupported"})["correct"])
 
     def test_source_mismatch_stops_before_any_model_http_request(self):
-        # Không đọc config/nguồn thật; chứng minh preflight đứng trước truy cập Ollama.
+        # Không đọc config/nguồn thật; chứng minh preflight đứng trước khi tạo model hay đọc key.
         with TemporaryDirectory() as directory:
             args = Namespace(output=Path(directory) / "new-report", sources=[Path("v0"), Path("v1"), Path("v2")])
-            with patch("run_live_benchmark.verify_sources", side_effect=ValueError("FIXTURE_DATA_MISMATCH")), patch("run_live_benchmark.httpx.AsyncClient") as http:
+            with patch("run_live_benchmark.verify_sources", side_effect=ValueError("FIXTURE_DATA_MISMATCH")), \
+                 patch("run_live_benchmark.model_factory_from_settings") as factory:
                 with self.assertRaisesRegex(ValueError, "FIXTURE_DATA_MISMATCH"):
                     asyncio.run(evaluate(args))
-                http.assert_not_called()
+                factory.assert_not_called()
 
     def test_missing_followup_turn_stays_in_expected_denominator(self):
         case = next(item for item in cases() if item["family"] == "followup-0")
         score = {"correct": False, "execution_status": "succeeded", "answer_correct": False, "classification_correct": None,
                  "failure_kind": "answer_values"}
         record = {**case, "mode": "workflow", "correct": False, "seconds": 1,
-                  "turns": [{"score": score}], "cache_observation": "resident", "usage": [{"load_duration": 5}]}
+                  "turns": [{"score": score}], "usage": []}
         summary = summarize([record])[0]
         self.assertEqual((summary["expected_turns"], summary["attempted_turns"]), (2, 1))
         self.assertEqual(summary["expected_answerable_turns"], 2)
         self.assertEqual(summary["execution_succeeded_turns"], 1)
         self.assertEqual(summary["answer_correct_turns"], 0)
-        cold = {**record, "cache_observation": "not_resident", "cold_start_requested": True, "seconds": 4}
-        groups = summarize_cache_latency([record, cold])
-        self.assertEqual(len(groups), 2)
-        self.assertEqual({group["p50_seconds"] for group in groups}, {1, 4})
 
 
-class RuntimeObservationTests(unittest.IsolatedAsyncioTestCase):
-    """Quan sát VRAM phải có nguồn runtime và không được ghi metadata ngoài whitelist."""
-    async def observe(self, models, *, cold=False):
-        response = Mock()
-        response.json.return_value = {"models": models}
-        client = AsyncMock()
-        client.get.return_value = response
-        client.post.return_value = response
-        manager = AsyncMock()
-        manager.__aenter__.return_value = client
-        with patch("run_live_benchmark.httpx.AsyncClient", return_value=manager):
-            result = await model_residency(cold_start=cold)
-        return result, client
-
-    async def test_only_whitelisted_hardware_fields_are_recorded(self):
-        result, client = await self.observe([{"name": "qwen3:4b", "size": 100, "size_vram": 60, "context_length": 4096,
-                                             "details": {"private": "must-not-copy"}, "path": "/not-published"}])
-        self.assertEqual(result["runtime_hardware"]["api_ps"], {"size": 100, "size_vram": 60, "context_length": 4096})
-        self.assertTrue(result["runtime_hardware"]["gpu_memory_reported"])
-        self.assertFalse(result["runtime_hardware"]["cpu_only_verified"])
-        self.assertNotIn("must-not-copy", str(result))
-        client.post.assert_not_called()
-
-    async def test_unloaded_or_zero_vram_does_not_prove_cpu_only(self):
-        result, client = await self.observe([], cold=True)
-        self.assertIsNone(result["runtime_hardware"]["gpu_memory_reported"])
-        self.assertFalse(result["runtime_hardware"]["cpu_only_verified"])
-        client.post.assert_awaited_once()
-        result, _ = await self.observe([{"name": "qwen3:4b", "size_vram": 0}])
-        self.assertFalse(result["runtime_hardware"]["gpu_memory_reported"])
-        self.assertFalse(result["runtime_hardware"]["cpu_only_verified"])
-
+class FakeBenchmarkTests(unittest.IsolatedAsyncioTestCase):
+    """Chạy toàn runner bằng adapters giả; không gọi Groq, DB thật hay đọc key thật."""
     async def test_fake_benchmark_writes_freeze_scores_and_runtime_without_network(self):
         # Thử toàn runner bằng adapters giả; không chạm .env, DB, model hoặc artifact cũ.
         config = FixtureVerificationTests().config()
-        response_tags, response_version = Mock(), Mock()
-        response_tags.json.return_value = {"models": [{"name": "qwen3:4b", "digest": "test-digest"}]}
-        response_version.json.return_value = {"version": "test-runtime"}
-        http = AsyncMock()
-        http.get.side_effect = [response_tags, response_version]
-        manager = AsyncMock()
-        manager.__aenter__.return_value = http
         @asynccontextmanager
         async def fake_connect(*args, **kwargs):
             yield Mock()
         outcome = {"status": "succeeded", "error": None, "decision": {"status": "ready"}, "confirmed": {},
                    "llm_calls": 2, "result": {"result_id": "fake-result", "sql": "SELECT COUNT(*) AS value FROM retail.customers",
                    "columns": ["value"], "column_types": ["20"], "rows": [{"value": 3}], "truncated": False}}
-        model = Mock(usage=[{"load_duration": 1}])
+        model = Mock(usage=[{"prompt_tokens": 1}], provider="groq", model="openai/gpt-oss-20b",
+                     base_url="https://api.groq.com/openai/v1")
         agent = Mock()
         agent.run = AsyncMock(return_value=outcome)
         with TemporaryDirectory() as directory:
             args = Namespace(output=Path(directory) / "new-report", sources=[Path("v0"), Path("v1"), Path("v2")],
-                suite="legacy", seed=0, cold_start=False, split="development", family=None, limit=1, shuffle=False, repeat=1, mode="workflow")
+                suite="legacy", seed=0, split="development", family=None, limit=1, shuffle=False, repeat=1, mode="workflow")
             with patch("run_live_benchmark.verify_sources", return_value=({i: config for i in range(3)}, [])), \
                  patch("run_live_benchmark.verify_source", return_value={"verified": True}), \
-                 patch("run_live_benchmark.httpx.AsyncClient", return_value=manager), \
                  patch("run_live_benchmark.create_services"), \
-                 patch("run_live_benchmark.OllamaModel", return_value=model), \
+                 patch("run_live_benchmark.model_factory_from_settings", return_value=lambda: model), \
                  patch("run_live_benchmark.LocalAgent", return_value=agent), \
                  patch("run_live_benchmark.connect", fake_connect), \
                  patch("run_live_benchmark.code_digest", return_value="locked-hash"), \
-                 patch("run_live_benchmark.model_residency", new=AsyncMock(return_value={"runtime_hardware": {"cpu_only_verified": False}})), \
                  patch("builtins.print"):
                 await evaluate(args)
             metadata = json.loads((args.output / "metadata.json").read_text())
@@ -241,4 +200,5 @@ class RuntimeObservationTests(unittest.IsolatedAsyncioTestCase):
             record = json.loads((args.output / "cases.jsonl").read_text())
             self.assertTrue(record["correct"])
             self.assertTrue(record["turns"][0]["score"]["answer_correct"])
-            self.assertFalse(record["runtime_after_case"]["runtime_hardware"]["cpu_only_verified"])
+            self.assertEqual((metadata["provider"], metadata["model"]), ("groq", "openai/gpt-oss-20b"))
+            self.assertNotIn("runtime_after_case", record)

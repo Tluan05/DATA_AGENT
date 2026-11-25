@@ -20,7 +20,7 @@ psycopg[binary]==3.3.6
 mcp==2.3.0
 jsonschema==4.26.0
 
-# Workflow local; adapter HTTP Ollama không dùng cloud fallback
+# Workflow LangGraph; httpx dùng cho adapter Groq (API tương thích OpenAI)
 langgraph==1.2.19
 # workflow.py import trực tiếp để tắt tracing cloud
 langsmith==0.14.17

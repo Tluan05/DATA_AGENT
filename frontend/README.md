@@ -1,6 +1,6 @@
 # InsightAgent Frontend
 
-Workspace React + TypeScript có hai chế độ: database → Agent/chat → evidence live, và upload CSV → profile → SQL → evidence file. Luồng live dùng API thật và model local; chất lượng model đang được nghiệm thu. Chưa có chart hoặc xác thực nhiều người dùng. Xem [cách chạy PostgreSQL/Ollama](../docs/engineering/live-database.md).
+Workspace React + TypeScript có hai chế độ: database → Agent/chat → evidence live, và upload CSV → profile → SQL → evidence file. Luồng live dùng API thật và LLM Groq; chất lượng model đang được nghiệm thu. Chưa có chart hoặc xác thực nhiều người dùng. Xem [cách chạy PostgreSQL/Agent](../docs/engineering/live-database.md).
 
 ## Chạy local
 

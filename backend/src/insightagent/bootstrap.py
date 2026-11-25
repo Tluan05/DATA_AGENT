@@ -10,8 +10,8 @@ from insightagent.database.catalog.repositories.runs import RunRepository
 from insightagent.database.config import SourceConfig
 from insightagent.database.duckdb.ingestion import MAX_UPLOAD_BYTES
 from insightagent.evidence.store import EvidenceStore
-from insightagent.agent.providers.ollama import OllamaModel
-from insightagent.agent.providers.openai_compatible import OpenAICompatibleModel
+from insightagent.agent.providers.groq import GroqModel
+from insightagent.domain.errors import LiveError
 from insightagent.services.datasets import DatasetService
 from insightagent.services.source_queries import SourceService
 from insightagent.services.source_registry import load_sources
@@ -79,18 +79,19 @@ def create_services(data_root: Path | None = None, database_url: str | URL | Non
 
 
 def model_factory_from_settings(settings: LLMSettings, *, seed: int | None = None):
-    """Trả hàm tạo model cho mỗi run theo cấu hình; đây là nơi duy nhất đọc API key.
+    """Trả hàm tạo model Groq cho mỗi run; đây là nơi duy nhất đọc API key.
 
-    Ollama giữ đúng hành vi cũ (loopback, model mặc định). Groq đọc key một lần từ file
-    secret rồi truyền vào adapter, nên `agent/` không chạm vào file hay biến môi trường.
-    Không có fallback: cấu hình cloud lỗi (thiếu key) dừng ngay lúc khởi động.
+    Key được đọc ở lần tạo model đầu tiên rồi giữ trong closure: API vẫn khởi động và phục vụ
+    CSV/xem dữ liệu khi chưa có key, còn lượt chat báo `LLM_CONFIG` rõ ràng thay vì lỗi chung.
+    `agent/` chỉ nhận key qua constructor, không chạm file hay biến môi trường.
     """
-    if settings.provider == "ollama":
-        model = settings.model
-        if model is None and seed is None:
-            return OllamaModel
-        return lambda: OllamaModel(**({"model": model} if model else {}), seed=seed)
-    api_key = read_secret_file(settings.api_key_file)
-    provider, model = settings.provider, settings.model
-    return lambda: OpenAICompatibleModel(provider, api_key, model, seed=seed)
+    cached: dict[str, str] = {}
 
+    def create() -> GroqModel:
+        if "key" not in cached:
+            try:
+                cached["key"] = read_secret_file(settings.api_key_file)
+            except ValueError:
+                raise LiveError("LLM_CONFIG", "Chưa có API key Groq hợp lệ (.secrets/groq_api_key)") from None
+        return GroqModel(cached["key"], settings.model, seed=seed)
+    return create

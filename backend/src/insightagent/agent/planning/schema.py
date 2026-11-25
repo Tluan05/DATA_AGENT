@@ -48,6 +48,9 @@ def prepare_request(output_type: type[ModelOutput], system: str, payload: dict) 
         for field, value in zip(("period_start", "period_end"), dates):
             schema["properties"][field]["enum"] = [value]
         schema["required"] = list(schema["properties"])
+        # Metric đã xác định (tường minh hoặc kế thừa) thì chỉ cho đúng giá trị grounding chấp nhận.
+        if payload.get("_metric"):
+            schema["properties"]["metric"]["enum"] = [payload["_metric"]]
         for field, allowed in payload.get("_bounds", {}).items():
             if not allowed:
                 if field == "count_distinct":
@@ -55,5 +58,5 @@ def prepare_request(output_type: type[ModelOutput], system: str, payload: dict) 
                 else:
                     schema["properties"][field]["maxItems"] = 0
         # Hints là ràng buộc backend cho schema, không phải nội dung từ nguồn.
-        payload = {key: value for key, value in payload.items() if key not in {"_bounds", "_line_scope"}}
+        payload = {key: value for key, value in payload.items() if key not in {"_bounds", "_line_scope", "_metric"}}
     return ModelRequest(output_type=output_type, system=system, payload=payload, schema=schema)

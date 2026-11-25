@@ -8,7 +8,7 @@ Mã Python hiện nằm trong `backend/src/insightagent/`, vẫn là một packa
 catalog, `evidence/` quản lý artifact, `analysis/` giữ pipeline EDA. Frontend,
 scripts vận hành và evaluator vẫn ở các thư mục riêng tại root repository.
 
-Nguồn PostgreSQL demo và Agent Ollama có [hướng dẫn riêng](live-database.md), dùng
+Nguồn PostgreSQL demo và Agent (LLM Groq) có [hướng dẫn riêng](live-database.md), dùng
 script cấu hình tường minh để không chạm `.env`/catalog thật. Regression hiện có
 thêm fake LLM; integration nguồn live chạy riêng với PostgreSQL thử nghiệm.
 
@@ -128,7 +128,7 @@ vòng import và constructor không làm I/O; chúng không đo chất lượng 
 
 Script wheel build/cài vào thư mục tạm, chạy ngoài checkout với SQLite/storage
 tạm, kiểm packaged migrations, API, CLI, MCP, worker DuckDB và launcher cũ. Nó cần
-IPC local nhưng không cần PostgreSQL/Ollama và không dùng dữ liệu hoặc `.env` thật.
+IPC local nhưng không cần PostgreSQL/Groq và không dùng dữ liệu hoặc `.env` thật.
 Không lấy việc editable chạy được làm bằng chứng wheel độc lập chạy được.
 
 EDA cần `data/online_retail_II.csv`; khi kiểm chứng, thay `<thu_muc_tam>` bằng thư mục
@@ -154,7 +154,7 @@ npm ci
 npm run dev
 ```
 
-Mở `http://127.0.0.1:5173`. Xem [hướng dẫn frontend](../../frontend/README.md) để biết cấu trúc, proxy, kiểm thử và giới hạn. Giao diện có cả CSV và chat/xem dữ liệu PostgreSQL; chart vẫn ngoài MVP hiện tại. Luồng live cần đăng ký nguồn và Ollama theo hướng dẫn riêng.
+Mở `http://127.0.0.1:5173`. Xem [hướng dẫn frontend](../../frontend/README.md) để biết cấu trúc, proxy, kiểm thử và giới hạn. Giao diện có cả CSV và chat/xem dữ liệu PostgreSQL; chart vẫn ngoài MVP hiện tại. Luồng live cần đăng ký nguồn và API key Groq theo hướng dẫn riêng.
 
 ## Checksum DuckDB và timeout worker (21/10/2026)
 

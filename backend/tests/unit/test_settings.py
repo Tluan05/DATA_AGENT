@@ -120,19 +120,20 @@ if __name__ == "__main__":
 
 
 class LLMSettingsTests(unittest.TestCase):
-    """Chọn LLM theo cấu hình tường minh; key chỉ đọc từ file, không fallback giữa provider."""
-    def test_default_is_local_ollama_and_cloud_key_defaults_to_secrets_folder(self):
+    """Groq là LLM duy nhất; key chỉ đọc từ file, không gửi lên cloud khi người dùng tưởng chạy local."""
+    def test_defaults_to_groq_key_in_secrets_and_rejects_other_providers(self):
         from insightagent.core.settings import llm_settings_from_env
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(llm_settings_from_env().provider, "ollama")
-            self.assertIsNone(llm_settings_from_env().api_key_file)
-        with patch.dict(os.environ, {"INSIGHTAGENT_LLM_PROVIDER": "Groq", "INSIGHTAGENT_LLM_MODEL": "qwen/qwen3.8-27b"}, clear=True):
             settings = llm_settings_from_env()
-            self.assertEqual((settings.provider, settings.model), ("groq", "qwen/qwen3.8-27b"))
-            self.assertEqual(settings.api_key_file, workspace_root() / ".secrets" / "groq_api_key")
-        for unsupported in ("openai", "gemini"):
-            with patch.dict(os.environ, {"INSIGHTAGENT_LLM_PROVIDER": unsupported}, clear=True), self.assertRaises(ValueError):
-                llm_settings_from_env()
+            self.assertEqual((settings.model, settings.api_key_file), (None, workspace_root() / ".secrets" / "groq_api_key"))
+        with patch.dict(os.environ, {"INSIGHTAGENT_LLM_PROVIDER": "Groq", "INSIGHTAGENT_LLM_MODEL": "qwen/qwen3.8-27b",
+                                     "INSIGHTAGENT_LLM_API_KEY_FILE": "/run/secrets/groq"}, clear=True):
+            settings = llm_settings_from_env()
+            self.assertEqual((settings.model, settings.api_key_file), ("qwen/qwen3.8-27b", Path("/run/secrets/groq")))
+        for unsupported in ("ollama", "gemini"):
+            with self.subTest(provider=unsupported), patch.dict(os.environ, {"INSIGHTAGENT_LLM_PROVIDER": unsupported}, clear=True):
+                with self.assertRaises(ValueError):
+                    llm_settings_from_env()
 
     def test_secret_file_must_exist_and_is_never_echoed(self):
         from insightagent.core.settings import read_secret_file
@@ -146,18 +147,20 @@ class LLMSettingsTests(unittest.TestCase):
             path.write_text("secret-value\n", encoding="utf-8")
             self.assertEqual(read_secret_file(path), "secret-value")
 
-    def test_model_factory_reads_key_once_and_keeps_ollama_default(self):
+    def test_model_factory_reads_key_lazily_once_and_reports_missing_key(self):
         from insightagent.bootstrap import model_factory_from_settings
         from insightagent.core.settings import LLMSettings
-        from insightagent.agent.providers.ollama import OllamaModel
-        self.assertIs(model_factory_from_settings(LLMSettings("ollama", None, None)), OllamaModel)
+        from insightagent.domain.errors import LiveError
         with TemporaryDirectory() as directory:
             key_file = Path(directory) / "groq_api_key"
+            # Tạo factory không đọc key: API vẫn khởi động được khi chưa cấu hình LLM.
+            factory = model_factory_from_settings(LLMSettings(None, key_file))
+            with self.assertRaises(LiveError) as raised:
+                factory()
+            self.assertEqual(raised.exception.code, "LLM_CONFIG")
             key_file.write_text("secret-value\n", encoding="utf-8")
-            factory = model_factory_from_settings(LLMSettings("groq", None, key_file))
-            key_file.unlink()  # Key đã đọc lúc khởi động; tạo model sau đó không đọc lại file.
             model = factory()
-            self.assertEqual((model.provider, model.model), ("groq", "openai/gpt-oss-20b"))
+            key_file.unlink()  # Đã đọc một lần; lượt sau không đọc lại file.
+            again = factory()
+            self.assertEqual((model.provider, model.model, again.model), ("groq", "openai/gpt-oss-20b", "openai/gpt-oss-20b"))
             self.assertNotIn("secret-value", repr(model))
-            with self.assertRaises(ValueError):
-                model_factory_from_settings(LLMSettings("groq", None, Path(directory) / "missing"))

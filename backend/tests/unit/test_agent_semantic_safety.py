@@ -1,13 +1,9 @@
-"""Regression cho guard trước refactor; fake schema/model, không mở DB hoặc Ollama."""
+"""Regression cho guard trước refactor; fake schema/model, không mở DB hoặc gọi LLM."""
 from datetime import date
 import unicodedata
 import unittest
-from unittest.mock import patch
 
 from insightagent.agent.planning import QueryPlan, PlanFilter, PlanOrder, ground_plan, compile_plan, plan_context
-from insightagent.agent.planning.models import TableSelection
-from insightagent.agent.planning.schema import prepare_request
-from insightagent.agent.providers.ollama import OllamaModel
 from insightagent.domain.errors import LiveError
 from tests.helpers.live import context
 
@@ -131,25 +127,3 @@ class SemanticSafetyTests(unittest.TestCase):
         sql, tables = compile_plan(ground_plan(valid, question, {}, context()), context())
         self.assertEqual(tables, ["retail.products"])
         self.assertNotIn("JOIN", sql)
-
-
-class OllamaEnvelopeSafetyTests(unittest.IsolatedAsyncioTestCase):
-    """JSON root ngoài object phải thành lỗi model có mã, không AttributeError."""
-    async def test_malformed_json_roots_stop_with_controlled_error(self):
-        for payload in (None, [], "not an object", 42):
-            class Response:
-                def raise_for_status(self):
-                    pass
-                def json(self):
-                    return payload
-            class Client:
-                async def __aenter__(self):
-                    return self
-                async def __aexit__(self, *args):
-                    pass
-                async def post(self, *args, **kwargs):
-                    return Response()
-            with self.subTest(payload_type=type(payload).__name__), patch("insightagent.agent.providers.ollama.httpx.AsyncClient", return_value=Client()):
-                request = prepare_request(TableSelection, "Select.", {"question": "test", "previous": {}, "allowed_tables": ["retail.customers"]})
-                with self.assertRaisesRegex(LiveError, "LLM_INVALID_OUTPUT"):
-                    await OllamaModel().generate(request)

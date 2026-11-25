@@ -24,13 +24,13 @@ class BenchmarkLimitTests(unittest.TestCase):
                 args = Namespace(output=output, limit=limit)
                 with patch.object(benchmark, "suite_contract") as suite, \
                         patch.object(benchmark, "verify_sources") as sources, \
-                        patch.object(benchmark.httpx, "AsyncClient") as http:
+                        patch.object(benchmark, "model_factory_from_settings") as model_factory:
                     with self.assertRaisesRegex(ValueError, "lớn hơn 0"):
                         asyncio.run(benchmark.evaluate(args))
                 self.assertFalse(output.exists())
                 suite.assert_not_called()
                 sources.assert_not_called()
-                http.assert_not_called()
+                model_factory.assert_not_called()
 
     def test_cli_rejects_zero_negative_and_noninteger_limits(self):
         for value in ("0", "-1", "not-an-integer"):

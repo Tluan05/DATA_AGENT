@@ -3,7 +3,8 @@
 ## Kết luận
 
 - Agent chuyển sang dùng **Groq `openai/gpt-oss-20b`** qua API (cấu hình trong `.env`); Ollama
-  `qwen3:4b` local vẫn chọn được bằng `INSIGHTAGENT_LLM_PROVIDER=ollama`. Gemini đã thử và loại bỏ.
+  `qwen3:4b` local chỉ còn là mốc so sánh. Gemini đã thử và loại bỏ.
+  *Đính chính cùng ngày: Ollama đã được gỡ hẳn khỏi code; Groq là LLM duy nhất.*
 - Trên bộ câu hỏi độ phủ mới (52 case/57 lượt), Groq **không trả sai số liệu nào** (độ chính xác
   khi trả lời 16/16), trong khi `qwen3:4b` local trả sai 3 số liệu. Tổng số lượt đúng của hai model
   tương đương (68% so với 72%, khoảng tin cậy chồng nhau); Groq hỏi lại nhiều hơn.

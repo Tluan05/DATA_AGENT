@@ -2,11 +2,10 @@
 import asyncio
 import unittest
 from uuid import uuid4
-from insightagent.agent.workflow import LocalAgent, QueryDecision, TableSelection
+from insightagent.agent.workflow import LocalAgent, TableSelection
 from insightagent.agent.planning import QueryPlan, QueryPlanDraft
 from insightagent.mcp.client import MCPToolError, MCPConnectionError
 from insightagent.database.postgres.demo import SOURCE_ID
-from tests.helpers.live import context, REVENUE_SQL
 
 
 from tests.helpers.agent import FakeModel, FakeClient, revenue_plan

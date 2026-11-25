@@ -1,4 +1,4 @@
-"""Kiểm runner bằng process giả/cục bộ, không gọi DB, Docker hay Ollama."""
+"""Kiểm runner bằng process giả/cục bộ, không gọi DB, Docker hay LLM."""
 import contextlib
 import importlib.util
 import io

@@ -2,7 +2,7 @@
 
 ## Chuẩn bị
 
-Chạy từ repository, dùng `.venv`, Ollama có `qwen3:4b`, một API process bind
+Chạy từ repository, dùng `.venv`, API key Groq trong `.secrets/groq_api_key`, một API process bind
 localhost và một PostgreSQL demo mới theo [hướng dẫn live](live-database.md).
 Không dùng DB đang chứa dữ liệu cá nhân hoặc ba nguồn benchmark để làm demo ghi
 cập nhật. Muốn giữ demo qua nhiều ngày, tạo instance `--persistent` riêng.

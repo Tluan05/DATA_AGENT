@@ -76,29 +76,23 @@ def database_url_from_env() -> str | URL | None:
     )
 
 
-# Nhà cung cấp LLM hỗ trợ; Ollama local là mặc định, cloud chỉ bật khi cấu hình tường minh.
-LLM_PROVIDERS = ("ollama", "groq")
-
-
 @dataclass(frozen=True)
 class LLMSettings:
-    """Lựa chọn LLM của process; key không nằm ở đây mà trong file secret được trỏ tới."""
-    provider: str
+    """Model Groq của process; key không nằm ở đây mà trong file secret được trỏ tới."""
     model: str | None
-    api_key_file: Path | None
+    api_key_file: Path
 
 
-# Đọc INSIGHTAGENT_LLM_PROVIDER/MODEL/API_KEY_FILE. Không tự chuyển sang nhà cung cấp khác khi
-# lỗi; key mặc định nằm ở .secrets/<provider>_api_key (thư mục đã nằm trong .gitignore).
+# Đọc INSIGHTAGENT_LLM_MODEL/API_KEY_FILE. Key mặc định ở .secrets/groq_api_key (thư mục đã
+# gitignore). Groq là LLM duy nhất; giá trị provider cũ khác "groq" (vd. ollama) bị từ chối để
+# không âm thầm gửi câu hỏi lên cloud khi người dùng tưởng đang chạy local.
 def llm_settings_from_env() -> LLMSettings:
-    provider = os.getenv("INSIGHTAGENT_LLM_PROVIDER", "ollama").strip().lower() or "ollama"
-    if provider not in LLM_PROVIDERS:
-        raise ValueError("INSIGHTAGENT_LLM_PROVIDER phải là một trong: " + ", ".join(LLM_PROVIDERS))
+    provider = os.getenv("INSIGHTAGENT_LLM_PROVIDER", "").strip().lower()
+    if provider not in ("", "groq"):
+        raise ValueError("Chỉ hỗ trợ Groq; bỏ INSIGHTAGENT_LLM_PROVIDER hoặc đặt bằng groq.")
     model = os.getenv("INSIGHTAGENT_LLM_MODEL", "").strip() or None
-    if provider == "ollama":
-        return LLMSettings(provider, model, None)
     key_file = os.getenv("INSIGHTAGENT_LLM_API_KEY_FILE", "").strip()
-    return LLMSettings(provider, model, Path(key_file) if key_file else workspace_root() / ".secrets" / f"{provider}_api_key")
+    return LLMSettings(model, Path(key_file) if key_file else workspace_root() / ".secrets" / "groq_api_key")
 
 
 # Đọc secret một dòng (API key); thiếu file hoặc rỗng thì báo lỗi rõ, không in nội dung.

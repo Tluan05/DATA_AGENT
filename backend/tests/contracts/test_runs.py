@@ -1,4 +1,4 @@
-"""Lifecycle API với fake LLM/tools; không phụ thuộc Ollama hoặc PostgreSQL thật."""
+"""Lifecycle API với fake LLM/tools; không phụ thuộc Groq hoặc PostgreSQL thật."""
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
@@ -7,11 +7,10 @@ import time
 import unittest
 from uuid import uuid4
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import update
 from insightagent.api.app import create_app
 from insightagent.database.catalog import analysis_runs
 from insightagent.database.postgres.demo import SOURCE_ID, semantic_contract
-from insightagent.agent.workflow import QueryDecision
 from tests.helpers.agent import FakeClient, FakeModel
 
 

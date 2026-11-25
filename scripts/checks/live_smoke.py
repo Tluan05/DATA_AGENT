@@ -1,4 +1,4 @@
-"""Sáu lượt API/LLM/MCP thật trên demo riêng (LLM: Ollama local hoặc API cloud); có thể gửi lượt đầu bằng Chromium."""
+"""Sáu lượt API/Groq/MCP thật trên demo riêng; có thể gửi lượt đầu bằng Chromium."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +15,7 @@ import tempfile
 import time
 
 import httpx
+from insightagent.agent.providers.groq import DEFAULT_MODEL
 from insightagent.agent.prompts import PROMPT_VERSION
 from insightagent.evidence.validation import validate_evidence
 from insightagent.services.source_registry import load_sources
@@ -112,20 +113,8 @@ def main(args: argparse.Namespace) -> None:
     assert args.sources.resolve() == (args.demo / "sources.json").resolve()
     state = json.loads((args.demo / "demo-state.json").read_text(encoding="utf-8"))
     assert state["source_id"] == source_id and state.get("instance_token")
-    metadata = {"provider": args.provider, "prompt_version": PROMPT_VERSION,
+    metadata = {"provider": "groq", "model": args.llm_model or DEFAULT_MODEL, "prompt_version": PROMPT_VERSION,
                 "fixture": "retail-demo-v0", "scope": "6 smoke turns; không phải benchmark giữ lại"}
-    if args.provider == "ollama":
-        # Chỉ Ollama local mới có digest/residency để ghi; API cloud ghi provider/model đã chọn.
-        with httpx.Client(trust_env=False, timeout=10) as observer:
-            tags = observer.get("http://127.0.0.1:11434/api/tags")
-            tags.raise_for_status()
-            model = next(item for item in tags.json()["models"] if item["name"] == "qwen3:4b")
-            version = observer.get("http://127.0.0.1:11434/api/version").json()
-            residency = observer.get("http://127.0.0.1:11434/api/ps").json()
-        metadata.update({"model": "qwen3:4b", "digest": model["digest"], "ollama_version": version.get("version"),
-                         "resident_before": any(item["name"] == "qwen3:4b" for item in residency.get("models", []))})
-    else:
-        metadata["model"] = args.llm_model or "mặc định của provider"
     (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="insightagent-live-smoke-") as temporary, ExitStack() as stack:
         storage = Path(temporary) / "storage"
@@ -136,7 +125,7 @@ def main(args: argparse.Namespace) -> None:
             """API và MCP dùng cùng SQLite/storage mới, không tải .env."""
             process = subprocess.Popen([sys.executable, str(ROOT / "backend/scripts/run_live_api.py"),
                 "--sources", str(args.sources), "--data-root", str(storage), "--port", str(port),
-                "--llm-provider", args.provider, *(["--llm-model", args.llm_model] if args.llm_model else [])],
+                *(["--llm-model", args.llm_model] if args.llm_model else [])],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             stack.callback(stop, process)
             ready(client, process, "/health")
@@ -253,8 +242,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--demo", type=Path, required=True)
     parser.add_argument("--browser", action="store_true")
-    parser.add_argument("--provider", choices=["ollama", "groq"], default="ollama")
-    parser.add_argument("--llm-model")
+    parser.add_argument("--llm-model", help="Model Groq; bỏ trống để dùng model mặc định")
     # TERM từ runner phải unwind ExitStack để đóng browser/API trước khi process kết thúc.
     def interrupted(_signum, _frame):
         raise KeyboardInterrupt

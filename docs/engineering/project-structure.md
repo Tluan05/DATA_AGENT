@@ -13,7 +13,7 @@ DA_agent/
 │   │   ├── services/                # Dataset, nguồn, schema, query, run
 │   │   ├── agent/                   # Workflow, state, ports, prompts, answers
 │   │   │   ├── planning/            # Models, grammar, grounding, compiler, context
-│   │   │   └── providers/           # Adapter Ollama
+│   │   │   └── providers/           # Adapter Groq
 │   │   ├── mcp/                     # Client, server, contracts, tools
 │   │   ├── database/
 │   │   │   ├── catalog/             # Connection, schema, repositories, migrations

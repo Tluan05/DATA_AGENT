@@ -395,3 +395,34 @@ class QueryPlanTests(unittest.TestCase):
         """Chuỗi "tháng trước" dính chữ phía sau không được làm workflow lỗi nội bộ."""
         with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
             ground_plan(self.revenue(), "Doanh thu GBP tháng trướcđó", {}, context(), today=date(2026, 3, 15))
+
+    def test_schema_bounds_do_not_replace_business_validation(self):
+        """Bounds chỉ thu hẹp structured output; grounding vẫn kiểm kỳ/tiền tệ dù model bỏ qua bounds."""
+        hints = planning_bounds("Doanh thu GBP tháng 1/2026?", {}, context())
+        self.assertEqual(hints, {"columns": False, "count_distinct": False, "group_by": False, "filters": False, "order_by": False})
+        with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
+            ground_plan(QueryPlan(status="ready", metric="revenue", table="retail.order_lines", currency="GBP"),
+                        "Doanh thu GBP tháng 1/2026?", {}, context())
+        allowed = planning_bounds("Liệt kê id và quantity của dòng có quantity âm", {}, context())
+        self.assertTrue(allowed["columns"])
+
+    def test_schema_pins_metric_that_grounding_will_accept(self):
+        """Follow-up "Còn tháng 2/2026?" phải giữ metric lượt trước: schema chỉ cho đúng metric đó.
+
+        Groq `gpt-oss-20b` từng trả `inspect` cho câu này khoảng 3/4 lần, khiến grounding hỏi lại.
+        Schema và grounding dùng chung `expected_metric`, nên không còn giá trị chắc chắn bị từ chối.
+        """
+        from insightagent.agent.planning.grammar import expected_metric
+        previous = plan_context(self.revenue(period_start="2026-01-01", period_end="2026-02-01"), [])
+        self.assertEqual(expected_metric("Còn tháng 2/2026?", previous), "revenue")
+        self.assertEqual(expected_metric("Liệt kê tên tất cả sản phẩm.", {}), "inspect")
+        self.assertEqual(expected_metric("Còn số đơn thì sao?", previous), "order_count")
+        self.assertIsNone(expected_metric("Ngành hàng nào tốt nhất?", {}))
+        payload = {"question": "Còn tháng 2/2026?", "previous": previous["query_plan"],
+                   "columns": {"retail.order_lines": ["id", "net_amount", "currency"]}, "_metric": "revenue"}
+        request = prepare_request(QueryPlanDraft, "Extract a plan", payload)
+        self.assertEqual(request.schema["properties"]["metric"]["enum"], ["revenue"])
+        self.assertNotIn("_metric", request.payload)
+        # Không xác định được metric thì không ghim: grounding sẽ hỏi lại như cũ.
+        open_request = prepare_request(QueryPlanDraft, "Extract a plan", {**payload, "_metric": None})
+        self.assertNotIn("enum", open_request.schema["properties"]["metric"])

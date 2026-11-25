@@ -27,8 +27,8 @@ hai lượt model nếu cần đo latency; runner chưa có khóa model giữa c
 
 Các profile cần IPC local. `regression` cần Docker và image `postgres:17-alpine`;
 runner tạo PostgreSQL tmpfs localhost mới, không dùng cấu hình `INSIGHTAGENT_TEST_SOURCES`
-ngoài môi trường. Các profile model cần Ollama localhost với `qwen3:4b`. Không tự
-chuyển model hoặc gọi cloud khi thiếu điều kiện. Benchmark mặc định không nằm trong CI.
+ngoài môi trường. Các profile model cần API key Groq trong `.secrets/groq_api_key` và mạng; model mặc định
+theo `.env` hoặc `--llm-model`. Không tự đổi model khi thiếu điều kiện. Benchmark mặc định không nằm trong CI.
 
 Profile browser dùng Playwright đã ghim trong extra tùy chọn `browser`, không
 bắt CI/regression tải adapter này:
@@ -67,7 +67,7 @@ infrastructure và catalog thử nghiệm có thể xóa sau lượt chạy.
 
 Summary dùng `running` trong lúc chạy; kết thúc là `passed`, `failed`,
 `environment_error` hoặc `interrupted`. Chỉ `passed` trả exit code 0. Thiếu socket,
-Docker hoặc Ollama không được biến thành skipped/passed. Một assertion thất bại
+Docker hoặc API key Groq không được biến thành skipped/passed. Một assertion thất bại
 vẫn là thất bại, kể cả process trả 0. Bộ test không phát case hoặc smoke thiếu sáu
 lượt không thể xanh. Skip/expected failure của unittest cũng không được tính đạt.
 

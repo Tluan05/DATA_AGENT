@@ -37,13 +37,13 @@ from insightagent.agent.state import AgentState
 from insightagent.agent.planning import (QueryPlan, QueryPlanDraft, compile_plan, ground_plan, plan_context,
                                          planning_bounds, planning_line_scope)
 from insightagent.agent.planning.models import QueryDecision, TableSelection
+from insightagent.agent.planning.grammar import expected_metric
 from insightagent.agent.planning.schema import prepare_request
-from insightagent.agent.providers.ollama import OllamaModel
 from insightagent.agent.prompts import BASELINE_SQL_PROMPT, PROMPT_VERSION, QUERY_PLAN_PROMPT, SELECT_TABLES_PROMPT
 from insightagent.agent.answers import render_decision_answer, render_result_answer, validate_evidence_binding
 
 # Giữ facade nội bộ nhỏ cho chỗ khởi tạo model/workflow; provider không phụ thuộc graph.
-__all__ = ["LocalAgent", "OllamaModel", "QueryDecision", "TableSelection", "PROMPT_VERSION"]
+__all__ = ["LocalAgent", "QueryDecision", "TableSelection", "PROMPT_VERSION"]
 
 # Trần số lần gọi model trong một lượt; workflow thường dùng 2 (chọn bảng + lập kế hoạch).
 MAX_LLM_CALLS = 5
@@ -227,9 +227,10 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
             "question": question,
             "previous": _previous_plan_for_prompt(previous),
             "columns": {table["name"]: [column["name"] for column in table["columns"]] for table in state["context"]["tables"]},
-            # Hai khóa `_` là ràng buộc schema cho structured output, không được gửi vào prompt.
+            # Các khóa `_` là ràng buộc schema cho structured output, không được gửi vào prompt.
             "_bounds": planning_bounds(question, previous, source_context),
             "_line_scope": planning_line_scope(question, previous, source_context),
+            "_metric": expected_metric(question, previous),
         })
     except LiveError as exc:
         if exc.code != "LLM_SCHEMA_CONFLICT":

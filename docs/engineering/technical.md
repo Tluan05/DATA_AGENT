@@ -24,7 +24,7 @@ phê duyệt KPI của dữ liệu thật.
 | SQL policy, checksum CSV/DuckDB, worker timeout, evidence | Đã có | Kiểm chứng tính đúng và phạm vi bảo vệ, không coi mọi rủi ro đã được giải quyết |
 | MCP stdio, client và hai tool file/ba tool PostgreSQL khi đăng ký nguồn | Đã có | Học giao thức và hợp đồng; MCP server không chứa Agent/LLM |
 | Frontend CSV và PostgreSQL/chat/evidence | Đã có | Dùng để học hợp đồng API, trạng thái và kiểm thử xuyên các lớp |
-| Ollama, LangGraph, QueryPlan/compiler, clarification, renderer evidence | Đã có cho PostgreSQL demo | Đọc implementation và fake tests; chất lượng model thật chưa đạt nghiệm thu |
+| LLM Groq (trước 25/11/2026: Ollama), LangGraph, QueryPlan/compiler, clarification, renderer evidence | Đã có cho PostgreSQL demo | Đọc implementation và fake tests; chất lượng model thật chưa đạt nghiệm thu |
 | Follow-up một query/lượt | Đã có context có kiểu | Học cách giữ metric/filter/projection/group/sort và truy vấn lại dữ liệu mới |
 | Statistics/chart tools, phân tích nhiều query phụ thuộc | Ngoài MVP hiện tại | Học tiếp theo giai đoạn 6–7, không tự thêm vào scope |
 | Run worker bền vững, auth nhiều người dùng, public deployment | Chưa hoàn thành | Nghiên cứu và thử trên môi trường cô lập theo giai đoạn 8–11 |
@@ -154,7 +154,7 @@ runner `run_baseline.py`, `run_mcp_baseline.py` vẫn thuộc `evaluation/` tạ
 | Vòng đời process worker (deadline, thu hồi, không retry) | `database/worker_process.py`, dùng chung cho executor DuckDB/PostgreSQL |
 | `Catalog.initialize()` và truy cập dataset | `database/catalog/connection.py`, `database/catalog/repositories/datasets.py` |
 | `create_app()`, `create_services()` | `api/app.py`, `bootstrap.py`; constructor service chỉ nhận dependency |
-| Model/tool ports và adapter local | `agent/ports.py`, `agent/providers/ollama.py`, `mcp/client.py` |
+| Model/tool ports và adapter LLM | `agent/ports.py`, `agent/providers/groq.py`, `mcp/client.py` |
 
 CLI public `insightagent-analyze`, `insightagent-mcp`, `insightagent.api:create_app`
 giữ nguyên. Module canonical là `insightagent.analysis.pipeline` và
@@ -877,7 +877,7 @@ CSV dưới đây là đề bài học, không phải mô tả Agent hiện đan
   Phải nêu cách đo trên cùng benchmark thay cho suy đoán tên model.
 
 **Đọc trong dự án:** `services/dataset_context.py`, `agent/planning/schema.py` về
-context/schema budget; `agent/providers/ollama.py` về adapter, timeout và usage.
+context/schema budget; `agent/providers/groq.py` về adapter, timeout, retry và usage.
 Usage là số runtime trả về, không phải bằng chứng chất lượng câu trả lời.
 
 <a id="ai03"></a>
@@ -1030,7 +1030,7 @@ HL13 trong báo cáo hạn chế là ghi nhận lịch sử, cần đối chiế
 
 **Đọc trong dự án:** `services/file_queries.py`, `database/duckdb/worker.py`,
 `services/dataset_context.py`, `agent/planning/{models,grounding,compiler}.py`,
-`agent/providers/ollama.py`, `backend/tests/unit/test_sql_service.py`, `backend/tests/unit/test_query_plan.py`.
+`agent/providers/groq.py`, `backend/tests/unit/test_sql_service.py`, `backend/tests/unit/test_query_plan.py`.
 
 <a id="ai06"></a>
 
