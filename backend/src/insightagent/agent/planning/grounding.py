@@ -6,10 +6,11 @@ from insightagent.domain.errors import LiveError
 from insightagent.domain.models import SourceContext
 from insightagent.agent.planning.models import QueryPlan
 from insightagent.agent.planning.grammar import (
-    CURRENCY_CODES, FIELD_TERMS, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
-    _literal_bound, _requested_entity, _requested_metric, _requires_literal, _word_pattern,
+    CURRENCY_CODES, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
+    _literal_bound, _requested_metric, _requires_literal, _word_pattern,
     _guard_boolean_request, _literal_required_after, _raw_span, _without_quoted_literals, plain, requested_currencies, requested_period,
-    ALL_CURRENCY_TERMS, carries_line_scope, expected_metric, without_line_scope,
+    ALL_CURRENCY_TERMS, KPI_BASE, NULL_REQUEST, carries_line_scope, expected_base, expected_metric,
+    requested_projection, unbound_literals, without_line_scope, without_metric_phrase,
 )
 
 
@@ -79,15 +80,14 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     metric = expected_metric(question, previous)
     if not metric or plan.metric != metric:
         clarify("Kế hoạch chưa khớp chỉ số hoặc kiểu dữ liệu bạn yêu cầu; hãy xác nhận chỉ số/kiểu đọc.")
-    entity = _requested_entity(text)
-    metric_base = {"revenue": "order_lines", "quantity": "order_lines", "order_count": "orders"}.get(plan.metric)
-    expected_base = metric_base or entity or (old.get("table", "").rsplit(".", 1)[-1] if old else None)
-    if not expected_base or plan.table.rsplit(".", 1)[-1] != expected_base:
+    # Cùng helper với schema: bảng cố định của KPI, đối tượng trong câu, hoặc bảng lượt trước.
+    base = expected_base(question, previous)
+    if not base or plan.table.rsplit(".", 1)[-1] != base:
         clarify("Bảng gốc chưa khớp đối tượng khách hàng/sản phẩm/đơn/dòng mà bạn yêu cầu.")
     roles = _field_roles(context, plan.table)
     # Tạm thời hỏi lại nếu cùng cột có nhiều predicate: set(required_columns) không
     # chứng minh đủ từng vế, nên không cho model âm thầm giữ một điều kiện của range/AND.
-    labels = _without_quoted_literals(text)
+    labels = without_metric_phrase(_without_quoted_literals(text))
     for column, terms in roles.items():
         predicates = 0
         for label in _field_matches(labels, terms):
@@ -97,6 +97,13 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
             predicates += _literal_required_after(tail)
         if predicates > 1:
             clarify("Nhiều điều kiện trên cùng một cột cần được xác nhận riêng; không tự bỏ bớt một vế.")
+    if plan.metric in KPI_BASE:
+        # Compiler luôn thêm `orders.eligible = TRUE` cho KPI; filter eligible=true do model ghi lại
+        # từ "đơn hợp lệ" trùng đúng điều kiện đó nên bỏ đi không đổi nghĩa truy vấn. Làm trước khi
+        # chuẩn hóa tên cột vì model có thể gắn nhầm bảng (vd. `order_lines.eligible`). Giá trị khác
+        # (vd. false) vẫn giữ để bị từ chối ở bước kiểm filter bên dưới.
+        plan = plan.model_copy(update={"filters": [item for item in plan.filters if not (
+            item.column.rsplit(".", 1)[-1] == "eligible" and item.op == "eq" and str(item.value).lower() in {"true", "1"})]})
     # qualify_columns chỉ trả cột có trong schema được chọn, hoặc raise PLAN_REJECTED.
     plan = qualify_columns(plan, context)
 
@@ -153,14 +160,10 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
         clarify("Nhóm tổng hợp chưa được yêu cầu.")
 
     if plan.metric == "inspect":
-        # Chỉ phần trước điều kiện là phép chiếu; 'mã dòng có số lượng âm' không bắt trả số lượng.
-        projection = re.split(r"\b(?:co|thuoc|voi|where|trong)\b", text, maxsplit=1)[0]
-        required_projection = {column for column, terms in roles.items() if _field_matches(projection, terms)
-                               and (column.endswith(".name") or column.endswith(".id") or column.endswith(".quantity"))}
-        # Nhãn tên/mã chung chỉ áp dụng cho grain đọc, không tự đưa các cột của bảng JOIN vào output.
-        required_projection = {column for column in required_projection if (
-            column.rsplit(".", 1)[0] == plan.table or any(
-                re.search(_word_pattern(term), projection) for term in FIELD_TERMS.get(".".join(column.split(".")[-2:]), ())))}
+        # Cùng helper với schema: cột mã/tên/số lượng được yêu cầu trong phần chiếu của câu.
+        required_projection = requested_projection(question, plan.table, context)
+        if len(plan.columns) != len(set(plan.columns)):
+            clarify("Các cột mã/tên/số lượng cần đúng vai trò được yêu cầu, không bỏ hoặc tự thêm cột.")
         if required_projection:
             if set(plan.columns) != required_projection:
                 clarify("Các cột mã/tên/số lượng cần đúng vai trò được yêu cầu, không bỏ hoặc tự thêm cột.")
@@ -173,9 +176,9 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     clear_filters = any(term in text for term in ("bo loc", "bo dieu kien loc", "khong loc"))
     old_filters = [] if clear_filters else old.get("filters", [])
     current = [item.model_dump() for item in plan.filters]
-    required_columns = {column for column, terms in roles.items() if _requires_literal(text, terms)}
+    required_columns = {column for column, terms in roles.items() if _requires_literal(without_metric_phrase(text), terms)}
     null_columns = {column for column, terms in roles.items() if _field_matches(text, terms)}
-    null_request = bool(re.search(r"\b(?:thieu|null)\b", text))
+    null_request = bool(NULL_REQUEST.search(text))
     null_not = bool(re.search(r"\b(?:khong(?: bi)? thieu|not null|khong null)\b", text))
     null_expected = "not_null" if null_not else "is_null"
     if null_request:
@@ -271,4 +274,10 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
                 "asc" if re.search(r"\b(?:nho nhat|thap nhat|tang dan)\b", tail) else None)
             if tie_direction is None or order.direction != tie_direction:
                 clarify("Điều kiện phá hòa cần đúng cột và chiều sắp xếp được yêu cầu.")
+    # Lưới an toàn cuối: giá trị riêng trong câu (vd. "Books", "P03") mà kế hoạch không dùng làm
+    # filter nghĩa là có điều kiện bị bỏ hoặc chưa hiểu; hỏi lại thay vì trả số của tập rộng hơn.
+    missing = unbound_literals(question, [item.value for item in plan.filters if item.value], context)
+    if missing:
+        clarify("Câu hỏi có giá trị chưa được dùng làm điều kiện (" + ", ".join(missing[:3]) + "); "
+                "hãy nêu rõ cột cần lọc, vd. category = " + missing[0] + ".")
     return plan

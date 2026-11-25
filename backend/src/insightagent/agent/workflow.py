@@ -37,7 +37,7 @@ from insightagent.agent.state import AgentState
 from insightagent.agent.planning import (QueryPlan, QueryPlanDraft, compile_plan, ground_plan, plan_context,
                                          planning_bounds, planning_line_scope)
 from insightagent.agent.planning.models import QueryDecision, TableSelection
-from insightagent.agent.planning.grammar import expected_metric
+from insightagent.agent.planning.grammar import expected_base, expected_metric, requested_projection
 from insightagent.agent.planning.schema import prepare_request
 from insightagent.agent.prompts import BASELINE_SQL_PROMPT, PROMPT_VERSION, QUERY_PLAN_PROMPT, SELECT_TABLES_PROMPT
 from insightagent.agent.answers import render_decision_answer, render_result_answer, validate_evidence_binding
@@ -135,6 +135,12 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
     tables = list(dict.fromkeys(selection.tables))
     if not set(tables) <= set(allowed):
         raise LiveError("TABLE_NOT_ALLOWED", "Model chọn bảng ngoài nguồn")
+    # Grammar đã biết chắc bảng gốc (vd. "loại tiền tệ" → order_lines) mà model không chọn thì vẫn
+    # nạp schema của bảng đó; chỉ thêm context trong danh mục, grounding/policy vẫn kiểm như cũ.
+    base = expected_base(state["question"], state["previous"])
+    base_table = next((table for table in allowed if base and table.endswith("." + base)), None)
+    if base_table and base_table not in tables:
+        tables.append(base_table)
     run.trace.append({"step": "select_tables", "tables": tables})
     return {"tables": tables}
 
@@ -222,6 +228,10 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
     PLAN_NEEDS_INPUT (vd. PLAN_REJECTED) được ném tiếp để run thất bại có mã.
     """
     question, previous = state["question"], state["previous"]
+    # Giá trị grammar đã xác định chắc chắn; schema chỉ cho model chọn đúng các giá trị này.
+    metric, base = expected_metric(question, previous), expected_base(question, previous)
+    base_table = next((table["name"] for table in state["context"]["tables"] if base and table["name"].endswith("." + base)), None)
+    projection = sorted(requested_projection(question, base_table, source_context)) if base_table and metric == "inspect" else []
     try:
         draft = await run.generate(QueryPlanDraft, QUERY_PLAN_PROMPT, {
             "question": question,
@@ -230,7 +240,9 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
             # Các khóa `_` là ràng buộc schema cho structured output, không được gửi vào prompt.
             "_bounds": planning_bounds(question, previous, source_context),
             "_line_scope": planning_line_scope(question, previous, source_context),
-            "_metric": expected_metric(question, previous),
+            "_metric": metric,
+            "_base": base_table,
+            "_columns": projection,
         })
     except LiveError as exc:
         if exc.code != "LLM_SCHEMA_CONFLICT":

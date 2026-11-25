@@ -244,3 +244,19 @@ Xem [hướng dẫn](../engineering/testing.md) và [báo cáo](../reports/toi_u
   đúng; `model-smoke` 6/6 lượt đạt (2,4–6,5 giây/lượt). Chưa chạy lại bộ coverage sau bản sửa này.
 - Kiểm chứng: `regression` (214→215 unit, 16 contracts, 21 frontend, typecheck, hai baseline 18 đáp án,
   pip check, wheel, build, 9 PostgreSQL integration) và `model-smoke` với Groq đạt; Compose config hợp lệ.
+
+## Grammar hiểu cách nói tự nhiên và lưới an toàn chống trả số sai — 25/11/2026
+
+- Từ đồng nghĩa: "ngành" (= category), "chưa có" (= thiếu/IS NULL), "đơn hợp lệ"/"eligible" trong câu KPI
+  (trùng điều kiện compiler luôn thêm nên filter eligible=true của model được bỏ, kể cả khi gắn nhầm
+  bảng), "số khách hàng"/"số sản phẩm" (= đếm dòng), "tổng số lượng … là bao nhiêu" (= SUM quantity,
+  trước đây bị hiểu thành đếm dòng); "các"/"những" không còn bị coi là giá trị cần lọc.
+- Ghim schema bằng helper dùng chung với grounding (`grammar.expected_base`, `requested_projection`):
+  bảng gốc và cột cần trả trong câu liệt kê; bước chọn bảng luôn nạp bảng gốc grammar đã xác định.
+- Lưới an toàn `grammar.unbound_literals`: giá trị riêng trong câu (vd. "Books", "P03") mà kế hoạch không
+  dùng làm điều kiện thì hỏi lại thay vì chạy truy vấn rộng hơn yêu cầu.
+- Kiểm chứng: 222 unit (thêm 7), `regression` đủ 14 bước đạt. Chạy lại offline trên kế hoạch đã lưu:
+  63/63 kế hoạch từng đúng vẫn chạy; 2 câu từng trả số sai (qwen3:4b) nay hỏi lại. Groq thật: 8/8 câu
+  từng bị hỏi lại thừa nay trả đúng đáp án chuẩn. Chưa chạy lại toàn bộ bộ coverage (hạn mức ngày).
+- Bộ `coverage` được khai lại là đã dùng để phát triển (`development_use_allowed: true`): số đo trên
+  bộ này từ nay là số trên tập phát triển; cần bộ câu hỏi mới viết độc lập để đo khách quan.

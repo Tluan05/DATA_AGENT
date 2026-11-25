@@ -154,7 +154,7 @@ FIELD_TERMS = {
     "customers.region": ("khu vuc", "vung", "region"),
     "products.id": ("ma san pham", "product id"),
     "products.name": ("ten san pham", "product name"),
-    "products.category": ("nganh hang", "danh muc", "nhom hang", "category"),
+    "products.category": ("nganh hang", "nganh", "danh muc", "nhom hang", "category"),
     "orders.id": ("ma don hang", "ma don", "order id"),
     "orders.customer_id": ("customer_id",),
     "orders.status": ("trang thai", "status"),
@@ -172,6 +172,13 @@ ENTITY_TERMS = {
     "orders": ("don hang", "don", "orders", "order"),
     "order_lines": ("dong ghi nhan", "dong", "order_lines"),
 }
+
+# Metric KPI luôn tính trên đơn eligible và có bảng gốc cố định theo contract demo; compiler tự
+# thêm `orders.eligible = TRUE`, nên "đơn hợp lệ"/"eligible" trong câu hỏi KPI không phải điều kiện mới.
+KPI_BASE = {"revenue": "order_lines", "quantity": "order_lines", "order_count": "orders"}
+KPI_SCOPE = re.compile(r"\b(?:hop le|eligible|thuoc pham vi kpi|pham vi kpi)\b")
+# Cụm yêu cầu lọc giá trị thiếu (IS NULL) trên câu đã plain(); grounding và bounds dùng chung.
+NULL_REQUEST = re.compile(r"\b(?:thieu|null|chua co)\b")
 
 # Grammar nhận một tập mã ISO phổ biến, không xem acronym như KPI/API là tiền tệ.
 CURRENCY_CODES = frozenset("AUD CAD CHF CNY DKK EUR GBP HKD INR JPY KRW NOK NZD PLN SEK SGD THB USD VND ZAR".split())
@@ -256,6 +263,11 @@ def _requested_metric(text: str) -> str | None:
         return "row_count"
     if any(re.search(_word_pattern(term), text) for term in ("so don", "bao nhieu don", "dem don")):
         return "order_count"
+    if re.search(r"\bso (?:khach(?: hang)?|san pham)\b", text):
+        return "row_count"
+    # "Tổng số lượng ... là bao nhiêu?" là SUM(quantity); xét trước quy tắc chung "bao nhiêu" → đếm dòng.
+    if re.search(r"\b(?:tong|sum)\s+(?:so luong|quantity)\b", text):
+        return "quantity"
     if any(re.search(_word_pattern(term), text) for term in ("dem", "bao nhieu")):
         return "row_count"
     if "so luong" in text or re.search(_word_pattern("quantity"), text):
@@ -337,7 +349,8 @@ def _literal_bound(item: PlanFilter, question: str, terms: tuple[str, ...]) -> b
 
 def _literal_required_after(tail: str) -> bool:
     """Kiểm đúng một lần xuất hiện của nhãn; không gom mất các vế cùng cột."""
-    stops = {"theo", "moi", "tung", "cua", "trong", "co", "hay", "va", "bao", "khong", "bi", "thieu",
+    # "các"/"những" là từ chỉ số nhiều ("tên các khách hàng"), không phải giá trị cần lọc.
+    stops = {"theo", "moi", "tung", "cua", "trong", "co", "hay", "va", "bao", "khong", "bi", "thieu", "cac", "nhung",
              "null", "khac", "nhau", "phan", "biet", "duy", "nhat", "tot", "cao", "thap", "lon", "nho",
              "ban", "nhieu", "it", "som", "muon", "tang", "giam", "thang", "nam", "tat", "toan", "ghi",
              "category", "region", "status", "currency", "nganh", "khu", "vung", "danh", "nhom", "so", "id", "name"}
@@ -348,6 +361,16 @@ def _literal_required_after(tail: str) -> bool:
         return True
     token = re.match(r"([\w-]+)", tail)
     return bool(token and token[1] not in stops)
+
+
+def without_metric_phrase(text: str) -> str:
+    """Che cụm tên phép tính "tổng số lượng"/"sum quantity" (câu đã plain) khi dò điều kiện lọc.
+
+    "Tổng số lượng sản phẩm bán ra" gọi tên metric quantity, không phải điều kiện trên cột số
+    lượng; lần nhắc sau ("dòng có số lượng âm") vẫn được dò như cũ. Che bằng khoảng trắng cùng độ
+    dài để vị trí các nhãn khác không đổi.
+    """
+    return re.sub(r"\b(?:tong|sum)\s+(?:so luong|quantity)\b", lambda match: " " * len(match[0]), text)
 
 
 def _requires_literal(text: str, terms: tuple[str, ...]) -> bool:
@@ -384,13 +407,16 @@ def planning_bounds(question: str, previous: dict, context: SourceContext) -> di
     old = previous.get("query_plan", {})
     metric, base = _planned_metric_and_base(text, previous, context)
     roles = _field_roles(context, base)
-    ordinary_filters = any(_requires_literal(text, terms) for column, terms in roles.items()
+    ordinary_filters = any(_requires_literal(without_metric_phrase(text), terms) for column, terms in roles.items()
                            if not column.endswith((".currency", ".recorded_at")))
-    null_negative_status = bool(re.search(r"\b(?:thieu|null|cancelled)\b|\b(?:quantity|so luong)\s+am\b|\bdon(?: hang)?\s+(?:bi |da )?huy\b", text))
+    null_negative_status = bool(NULL_REQUEST.search(text) or re.search(r"\bcancelled\b|\b(?:quantity|so luong)\s+am\b|\bdon(?: hang)?\s+(?:bi |da )?huy\b", text))
+    # Model hay ghi lại "đơn hợp lệ" thành filter eligible; cho phép để không xung đột schema,
+    # grounding bỏ filter trùng với điều kiện compiler luôn thêm cho KPI.
+    kpi_scope = metric in KPI_BASE and bool(KPI_SCOPE.search(text))
     followup_filter = bool(old.get("filters")) or bool(old.get("group_by") and re.match(r"(?:con|chi)\s+", text))
     return {"columns": metric == "inspect", "count_distinct": metric == "row_count",
             "group_by": bool(GROUP_MARKER.search(text) or old.get("group_by")),
-            "filters": ordinary_filters or null_negative_status or followup_filter,
+            "filters": ordinary_filters or null_negative_status or followup_filter or kpi_scope,
             "order_by": bool(old.get("order_by") or re.search(r"\b(?:xep|sap|tang|giam|nhat|top)\b|dau tien|order by", text))}
 
 
@@ -401,3 +427,60 @@ def planning_line_scope(question: str, previous: dict, context: SourceContext) -
     lại bằng kế hoạch thật nên đây chỉ thu hẹp enum structured output.
     """
     return carries_line_scope(*_planned_metric_and_base(plain(question), previous, context))
+
+
+def expected_base(question: str, previous: dict) -> str | None:
+    """Bảng gốc (không kèm schema) mà grounding chấp nhận: bảng cố định của metric KPI, nếu
+    không thì đối tượng nêu trong câu, nếu không thì bảng của kế hoạch lượt trước.
+
+    Schema ghim enum `table` theo giá trị này và grounding kiểm bằng cùng helper, nên model không
+    chọn được bảng gốc chắc chắn bị từ chối (vd. "bao nhiêu loại tiền tệ" phải đếm trên dòng ghi nhận).
+    """
+    old = previous.get("query_plan", {})
+    return (KPI_BASE.get(expected_metric(question, previous)) or _requested_entity(plain(question))
+            or (old.get("table", "").rsplit(".", 1)[-1] if old.get("table") else None))
+
+
+def requested_projection(question: str, table: str, context: SourceContext) -> set[str]:
+    """Cột mã/tên/số lượng người dùng yêu cầu trả về trong câu liệt kê (tên đầy đủ schema.bảng.cột).
+
+    Chỉ phần trước điều kiện là phép chiếu ("mã dòng có số lượng âm" không bắt trả số lượng). Nhãn
+    tên/mã chung ("tên", "mã") chỉ áp cho bảng gốc, không tự kéo cột của bảng JOIN vào output.
+    Schema ghim `columns` theo tập này và grounding kiểm bằng cùng helper.
+    """
+    text = plain(question)
+    roles = _field_roles(context, table)
+    projection = re.split(r"\b(?:co|thuoc|voi|where|trong)\b", text, maxsplit=1)[0]
+    required = {column for column, terms in roles.items() if _field_matches(projection, terms)
+                and column.endswith((".name", ".id", ".quantity"))}
+    return {column for column in required if column.rsplit(".", 1)[0] == table or any(
+        re.search(_word_pattern(term), projection) for term in FIELD_TERMS.get(".".join(column.split(".")[-2:]), ()))}
+
+
+# Từ viết hoa thường gặp trong câu hỏi nhưng không phải giá trị dữ liệu.
+_NON_VALUE_WORDS = {"is", "null", "not", "and", "or", "kpi", "id", "sql", "iso", "utc", "true", "false", "top"}
+
+
+def unbound_literals(question: str, values: list[str], context: SourceContext) -> list[str]:
+    """Giá trị dạng mã/tên riêng trong câu hỏi (Books, South, P03...) mà kế hoạch không dùng.
+
+    Lưới an toàn chống trả số sai: nếu grammar không nhận ra một điều kiện và model bỏ nó, câu
+    hỏi vẫn còn giá trị chưa được dùng làm filter, nên grounding hỏi lại thay vì chạy truy vấn
+    rộng hơn yêu cầu. Chỉ xét token ASCII bắt đầu bằng chữ hoa, không đứng đầu câu; bỏ qua mã tiền
+    tệ, tên bảng/cột, nhãn grammar và từ khóa như IS NULL. Từ tiếng Việt có dấu không bị xét.
+    """
+    vocabulary = set(_NON_VALUE_WORDS) | {code.lower() for code in CURRENCY_CODES}
+    vocabulary |= {word for terms in (*FIELD_TERMS.values(), *ENTITY_TERMS.values()) for term in terms for word in term.split()}
+    for table in context.tables:
+        vocabulary.add(table.name.rsplit(".", 1)[-1].lower())
+        vocabulary |= {column.name.lower() for column in table.columns}
+    used = [value.casefold() for value in values if value]
+    unbound = []
+    for match in re.finditer(r"(?<!\w)[A-Z][A-Za-z0-9_-]*(?!\w)", question):
+        token = match[0]
+        before = question[:match.start()].rstrip()
+        if not before or before[-1] in ".?!:;" or token.lower() in vocabulary:
+            continue
+        if not any(token.casefold() in value for value in used):
+            unbound.append(token)
+    return unbound

@@ -159,6 +159,19 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(outcome["llm_calls"], 1)
         self.assertEqual([name for name, _ in client.calls], ["list_source_tables"])
 
+    def test_base_table_known_by_grammar_is_loaded_even_if_model_skips_it(self):
+        """"Bao nhiêu loại tiền tệ" cần order_lines; model chỉ chọn orders thì vẫn nạp order_lines."""
+        class NarrowModel(FakeModel):
+            async def generate(self, request):
+                if request.output_type is TableSelection:
+                    self.payloads.append(request.payload)
+                    return TableSelection(tables=["retail.orders"])
+                return await super().generate(request)
+        client = FakeClient()
+        self.run_agent(NarrowModel(), client, question="Dữ liệu bán hàng có bao nhiêu loại tiền tệ khác nhau?")
+        context_args = [args for name, args in client.calls if name == "get_source_context"]
+        self.assertEqual(context_args[0]["tables"], ["retail.orders", "retail.order_lines"])
+
     def test_graph_matches_documented_flow_and_has_no_retry_loop(self):
         """Sơ đồ trong docstring workflow.py phải khớp graph thật; không có cạnh quay lại."""
         from insightagent.agent.workflow import GRAPH

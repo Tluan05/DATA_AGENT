@@ -259,6 +259,10 @@ INSIGHTAGENT_LLM_MODEL=openai/gpt-oss-20b   # bỏ trống để dùng model m�
   hay kết quả truy vấn.
 - **Mã lỗi:** Groq lỗi thì run thất bại có mã (`LLM_RATE_LIMITED`, `LLM_AUTH`, `LLM_CONFIG`,
   `LLM_UNAVAILABLE`, `LLM_REQUEST_REJECTED`, `LLM_INVALID_OUTPUT`, `LLM_OUTPUT_LIMIT`).
+- **Schema và grounding dùng chung helper** (`agent/planning/grammar.py`): khi grammar đã xác định
+  metric, bảng gốc hay cột cần trả (`expected_metric`, `expected_base`, `requested_projection`), schema chỉ
+  cho model chọn đúng giá trị đó; grounding vẫn kiểm lại bằng cùng helper. Lưới an toàn
+  `unbound_literals` hỏi lại khi câu hỏi còn giá trị riêng (vd. "Books") mà kế hoạch không dùng làm điều kiện.
 - **Xung đột schema:** Groq kiểm schema sau khi sinh và trả `json_validate_failed` khi model cần một
   trường mà schema cấm (vd. điều kiện lọc grammar chưa nhận ra). Adapter trả `LLM_SCHEMA_CONFLICT`;
   workflow chuyển thành **hỏi lại** ở bước chọn bảng hoặc lập kế hoạch, không truy vấn. Xem

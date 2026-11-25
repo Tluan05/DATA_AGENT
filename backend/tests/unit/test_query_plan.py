@@ -426,3 +426,88 @@ class QueryPlanTests(unittest.TestCase):
         # Không xác định được metric thì không ghim: grounding sẽ hỏi lại như cũ.
         open_request = prepare_request(QueryPlanDraft, "Extract a plan", {**payload, "_metric": None})
         self.assertNotIn("enum", open_request.schema["properties"]["metric"])
+
+    def test_natural_phrasings_are_grounded(self):
+        """Cách nói tự nhiên: "ngành", "chưa có tên", "đơn hợp lệ", "số khách hàng"."""
+        from insightagent.agent.planning.grammar import expected_metric
+        books = QueryPlan(status="ready", metric="row_count", table="retail.products",
+                          filters=[PlanFilter(column="retail.products.category", op="eq", value="Books")])
+        self.assertEqual(ground_plan(books, "Có bao nhiêu sản phẩm ngành Books?", {}, context()).status, "ready")
+        unnamed = QueryPlan(status="ready", metric="row_count", table="retail.customers",
+                            filters=[PlanFilter(column="retail.customers.name", op="is_null")])
+        self.assertEqual(ground_plan(unnamed, "Có bao nhiêu khách hàng chưa có tên?", {}, context()).status, "ready")
+        self.assertEqual(expected_metric("Số khách hàng theo từng khu vực?", {}), "row_count")
+        by_region = QueryPlan(status="ready", metric="row_count", table="retail.customers", group_by=["retail.customers.region"])
+        self.assertEqual(ground_plan(by_region, "Số khách hàng theo từng khu vực?", {}, context()).status, "ready")
+
+    def test_eligible_filter_for_kpi_is_the_contract_condition_not_a_new_one(self):
+        """"Đơn hợp lệ" ghi thành eligible=true trùng điều kiện compiler luôn thêm; eligible=false thì hỏi lại."""
+        question = "Có bao nhiêu đơn hàng hợp lệ?"
+        plan = QueryPlan(status="ready", metric="order_count", table="retail.orders",
+                         filters=[PlanFilter(column="retail.orders.eligible", op="eq", value="true")])
+        grounded = ground_plan(plan, question, {}, context())
+        self.assertEqual(grounded.filters, [])
+        sql, _ = compile_plan(grounded, context())
+        self.assertEqual(sql.count("eligible"), 1)
+        with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
+            ground_plan(plan.model_copy(update={"filters": [PlanFilter(column="retail.orders.eligible", op="eq", value="false")]}),
+                        question, {}, context())
+        bounds = planning_bounds(question, {}, context())
+        self.assertTrue(bounds["filters"])
+
+    def test_unused_value_in_question_blocks_a_broader_query(self):
+        """Lưới an toàn: model bỏ điều kiện (vd. "Books") thì hỏi lại thay vì trả số của toàn bảng."""
+        dropped = QueryPlan(status="ready", metric="row_count", table="retail.products")
+        # "ngành" grammar đã hiểu nên bị chặn bởi kiểm tra filter thường; "loại" chưa có trong grammar
+        # nên chỉ lưới an toàn phát hiện được giá trị "Books" không được dùng.
+        with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
+            ground_plan(dropped, "Có bao nhiêu sản phẩm ngành Books?", {}, context())
+        with self.assertRaisesRegex(LiveError, "Books"):
+            ground_plan(dropped, "Có bao nhiêu sản phẩm loại Books?", {}, context())
+        # Không chặn nhầm: mã tiền tệ, từ khóa IS NULL, chữ hoa đầu câu, giá trị đã được dùng.
+        revenue = self.revenue(period_start="2026-01-01", period_end="2026-02-01")
+        self.assertEqual(ground_plan(revenue, "Doanh thu GBP tháng 1/2026?", {}, context()).status, "ready")
+        null_plan = QueryPlan(status="ready", metric="row_count", table="retail.customers",
+                              filters=[PlanFilter(column="retail.customers.name", op="is_null")])
+        self.assertEqual(ground_plan(null_plan, "Có bao nhiêu khách hàng thiếu tên (name IS NULL)?", {}, context()).status, "ready")
+
+    def test_schema_pins_base_table_and_requested_projection(self):
+        """Grammar biết chắc bảng gốc/cột cần trả thì schema chỉ cho đúng giá trị đó."""
+        from insightagent.agent.planning.grammar import expected_base, requested_projection
+        self.assertEqual(expected_base("Dữ liệu bán hàng có bao nhiêu loại tiền tệ khác nhau?", {}), "order_lines")
+        self.assertEqual(expected_base("Tổng doanh thu GBP?", {}), "order_lines")
+        self.assertEqual(requested_projection("Liệt kê tên tất cả sản phẩm.", "retail.products", context()), {"retail.products.name"})
+        self.assertEqual(requested_projection("Liệt kê id và name sản phẩm có category Furniture", "retail.products", context()),
+                         {"retail.products.id", "retail.products.name"})
+        payload = {"question": "Liệt kê tên tất cả sản phẩm.", "previous": {},
+                   "columns": {"retail.products": ["id", "name", "category"], "retail.orders": ["id"]},
+                   "_base": "retail.products", "_columns": ["retail.products.name"], "_metric": "inspect"}
+        request = prepare_request(QueryPlanDraft, "Extract a plan", payload)
+        properties = request.schema["properties"]
+        self.assertEqual(properties["table"]["enum"], ["retail.products"])
+        self.assertEqual(properties["columns"]["items"]["enum"], ["retail.products.name"])
+        self.assertEqual((properties["columns"]["minItems"], properties["columns"]["maxItems"]), (1, 1))
+        self.assertFalse({"_base", "_columns", "_metric"} & set(request.payload))
+        # Model vẫn tự thêm cột (nhà cung cấp không ép schema) thì grounding từ chối như cũ.
+        extra = QueryPlan(status="ready", metric="inspect", table="retail.products",
+                          columns=["retail.products.id", "retail.products.name"])
+        with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
+            ground_plan(extra, "Liệt kê tên tất cả sản phẩm.", {}, context())
+
+    def test_plural_marker_is_not_a_filter_value(self):
+        """"tên các khách hàng": "các" là từ số nhiều, không bắt buộc filter theo tên."""
+        plan = QueryPlan(status="ready", metric="inspect", table="retail.customers", columns=["retail.customers.name"],
+                         filters=[PlanFilter(column="retail.customers.region", op="eq", value="South")])
+        self.assertEqual(ground_plan(plan, "Liệt kê tên các khách hàng ở khu vực South.", {}, context()).status, "ready")
+
+    def test_total_quantity_question_is_quantity_even_with_bao_nhieu(self):
+        """"Tổng số lượng ... là bao nhiêu?" là SUM(quantity), không phải đếm dòng."""
+        from insightagent.agent.planning.grammar import expected_base, expected_metric
+        question = "Tổng số lượng sản phẩm bán ra của các đơn hợp lệ là bao nhiêu?"
+        self.assertEqual((expected_metric(question, {}), expected_base(question, {})), ("quantity", "order_lines"))
+        # Model gắn nhầm bảng cho cột eligible vẫn được hiểu là điều kiện KPI có sẵn, không gây lỗi.
+        plan = QueryPlan(status="ready", metric="quantity", table="retail.order_lines",
+                         filters=[PlanFilter(column="retail.order_lines.eligible", op="eq", value="true")])
+        grounded = ground_plan(plan, question, {}, context())
+        self.assertEqual(grounded.filters, [])
+        self.assertIn('SUM("t0"."quantity")', compile_plan(grounded, context())[0])

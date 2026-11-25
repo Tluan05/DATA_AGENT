@@ -8,8 +8,8 @@ Khác hai bộ cũ:
   chạy truy vấn nào và run phải kết thúc êm (hỏi lại/giải thích), không lỗi.
 
 Oracle tính độc lập bằng Python từ fixture `demo_rows`, không dùng SQL/compiler của hệ thống.
-Không phải tập mù: người viết bộ câu này cũng sửa grounding trong cùng đợt. Không dùng nội
-dung/oracle này để chỉnh prompt hoặc implementation.
+Không phải tập mù và đã được dùng để phát triển (sửa grammar ngày 25/11/2026): kết quả trên
+bộ này không chứng minh khả năng tổng quát; cần bộ câu hỏi mới, viết độc lập, để đo khách quan.
 """
 from collections import Counter, defaultdict
 from decimal import Decimal
@@ -18,8 +18,10 @@ from insightagent.database.postgres.demo import demo_rows
 
 SUITE_VERSION = "retail-coverage-v1"
 EXPOSURE = {
-    "kind": "coverage_probe", "blind": False, "development_use_allowed": False,
-    "reason": "Bộ đo độ phủ viết sau khi đã xem lỗi của Agent; khóa phiên bản trước inference, không tuyên bố tập mù.",
+    "kind": "coverage_probe", "blind": False, "development_use_allowed": True,
+    "reason": ("Viết sau khi đã xem lỗi của Agent; từ 25/11/2026 đã dùng lỗi của bộ này để sửa grammar "
+               "(\"hợp lệ\", \"ngành\", \"chưa có\", câu liệt kê). Số đo sau đó là số trên tập phát triển, "
+               "cần bộ câu hỏi mới để đo khách quan."),
 }
 
 # Nhóm không trả lời bằng dữ liệu và trạng thái chuẩn tương ứng.

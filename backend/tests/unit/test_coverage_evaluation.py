@@ -87,7 +87,9 @@ class CoverageSuiteContractTests(unittest.TestCase):
         self.assertIs(oracle, coverage_cases.expected_turns)
         self.assertTrue(path.is_file())
         self.assertFalse(exposure["blind"])
-        self.assertFalse(exposure["development_use_allowed"])
+        # Đã dùng để sửa grammar: khai báo phải nói thật để số đo không bị coi là trên tập chưa thấy.
+        self.assertTrue(exposure["development_use_allowed"])
+        self.assertIn("tập phát triển", exposure["reason"])
 
 
 class NoQueryScoringTests(unittest.TestCase):
