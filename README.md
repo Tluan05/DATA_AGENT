@@ -166,14 +166,3 @@ Câu hỏi doanh thu sẽ được hỏi lại kèm định nghĩa đề xuất,
 | `frontend/` | Giao diện chọn nguồn, chat với Agent, xem dữ liệu và evidence |
 | `scripts/` | Runner kiểm tra (`run_checks.py`), kiểm wheel, tạo `.env`/secret |
 | `assets/` | Ảnh trong README; sơ đồ kiến trúc có nguồn SVG (`architecture.svg`) |
-
-## Giới hạn hiện tại
-
-- Bản 0.4, chưa đạt mục tiêu chất lượng V1. Chưa chạy benchmark đầy đủ với model local, và chưa chạy smoke
-  model local trên Olist sau lần sửa hợp đồng `olist-v2`.
-- KPI Olist (doanh thu, số đơn hợp lệ…) chờ phê duyệt nghiệp vụ. Định nghĩa đề xuất nằm trong
-  `[metric_definitions]` của hợp đồng. Hiện Agent chỉ đọc, đếm, liệt kê, nhóm và lọc trên Olist.
-- Grammar tiếng Việt là hữu hạn: cách hỏi chưa nhận ra thì Agent hỏi lại, nên độ phủ thấp hơn độ chính xác.
-- Chưa có xác thực nhiều người dùng; API và warehouse chỉ bind localhost.
-
-Hướng dẫn cho người đóng góp và agent lập trình: [AGENTS.md](AGENTS.md).
