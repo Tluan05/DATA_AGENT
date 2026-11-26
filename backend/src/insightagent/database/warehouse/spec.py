@@ -82,6 +82,3 @@ class DatasetSpec:
     def retired_schema(self) -> str:
         """Tên tạm của bản đang công bố trong lúc hoán đổi; bị xóa ngay trong cùng transaction."""
         return self.target_schema + "_retired"
-
-    def file_for(self, raw_table: str) -> SourceFile:
-        return next(item for item in self.files if item.raw_table == raw_table)

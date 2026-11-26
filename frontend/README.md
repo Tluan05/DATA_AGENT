@@ -36,7 +36,7 @@ reverse proxy `/api` tới backend. `npm run preview` chỉ kiểm tra bản bui
 - Tab **Xem dữ liệu**: bấm tên bảng, xem cấu trúc rồi bấm **Đọc dữ liệu** (25/50/100/500 dòng); giữ NULL,
   mã chuỗi và Decimal từ backend, có cảnh báo cắt dòng và evidence. Mở tab/đổi bảng chỉ đọc schema; chỉ
   bấm nút mới chạy query. Đổi bảng/nguồn bỏ qua phản hồi đến muộn; refresh không gửi lại query.
-- Tab **Hỏi Agent** dùng LLM Groq; chất lượng phải đọc báo cáo đánh giá, không suy từ việc SQL chạy được.
+- Tab **Hỏi Agent** dùng LLM local (Qwen3 4B Instruct qua Ollama); chất lượng phải đọc báo cáo đánh giá, không suy từ việc SQL chạy được.
   Câu hỏi KPI chưa phê duyệt được Agent hỏi lại.
 - Chat đọc tối đa 50 run mới nhất lúc mở; **Tải hội thoại cũ hơn** đọc page trước, **Tải lại lịch sử** chỉ
   GET metadata. Bấm **Xem kết quả và evidence** mới đọc artifact của run được chọn.

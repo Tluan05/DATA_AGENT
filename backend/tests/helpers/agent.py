@@ -2,7 +2,7 @@
 from uuid import uuid4
 from insightagent.agent.workflow import TableSelection, QueryDecision
 from insightagent.agent.planning import QueryPlan, QueryPlanDraft
-from insightagent.database.postgres.demo import SOURCE_ID
+from tests.helpers.live import SOURCE_ID
 from tests.helpers.live import context, REVENUE_SQL
 
 def revenue_plan(**changes):

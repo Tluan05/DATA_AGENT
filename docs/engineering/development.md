@@ -1,7 +1,7 @@
 # Chạy InsightAgent ở môi trường phát triển
 
 Cần Python 3.11+; bản phát triển dùng Python 3.12 theo `.python-version`. Docker cần cho PostgreSQL
-(warehouse, demo, integration). `README.md` ở gốc được giữ rỗng theo yêu cầu; tài liệu vận hành nằm tại đây.
+(warehouse, demo, integration). `README.md` ở gốc là trang giới thiệu và chạy nhanh; tài liệu vận hành chi tiết nằm tại đây.
 
 Mã Python nằm trong `backend/src/insightagent/`, một package và một ứng dụng modular monolith. `api/` và
 `mcp/` chuyển hợp đồng vào `services/`; `agent/` lập kế hoạch qua ports; `database/` sở hữu catalog,
@@ -126,7 +126,7 @@ chúng không đo chất lượng model.
 
 Script wheel build/cài vào thư mục tạm, chạy ngoài checkout với SQLite/storage tạm, kiểm packaged
 migrations, hợp đồng ngữ nghĩa đóng gói, API, MCP, console scripts và launcher cũ. Nó cần IPC local nhưng
-không cần PostgreSQL/Groq và không dùng dữ liệu hoặc `.env` thật. Không lấy việc editable chạy được làm
+không cần PostgreSQL/Ollama và không dùng dữ liệu hoặc `.env` thật. Không lấy việc editable chạy được làm
 bằng chứng wheel độc lập chạy được.
 
 Worker truy vấn canonical là `insightagent.database.postgres.worker`; `insightagent.live_worker` chỉ
@@ -144,7 +144,7 @@ npm run dev
 ```
 
 Mở `http://127.0.0.1:5173`. Xem [hướng dẫn frontend](../../frontend/README.md) để biết cấu trúc, proxy,
-kiểm thử và giới hạn. Chart vẫn ngoài phạm vi hiện tại. Chat cần API key Groq.
+kiểm thử và giới hạn. Chart vẫn ngoài phạm vi hiện tại. Chat cần Ollama đang chạy với model `qwen3:4b-instruct`.
 
 ### Khi TestClient bị treo trong sandbox
 

@@ -32,7 +32,7 @@ def clean_environment() -> dict[str, str]:
 
 
 def llm_defaults() -> dict[str, str]:
-    """Đọc riêng INSIGHTAGENT_LLM_MODEL từ .env để chọn model Groq mặc định; bỏ qua mọi khóa khác.
+    """Đọc riêng INSIGHTAGENT_LLM_MODEL từ .env để chọn model Ollama mặc định; bỏ qua mọi khóa khác.
 
     Runner vẫn chạy test với môi trường sạch; giá trị này chỉ được truyền tường minh qua cờ
     --llm-model của benchmark và smoke, không đưa cấu hình DB thật vào lượt chạy.
@@ -240,10 +240,6 @@ def execute(args: argparse.Namespace, run: CheckRun) -> None:
                 run.command("frontend-build", ["npm", "run", "build"], cwd=ROOT / "frontend")
             if not run.command("docker-preflight", ["docker", "info", "--format", "{{.ServerVersion}}"], environment=True):
                 return
-            # Che API key cloud khỏi mọi log của lượt chạy, kể cả khi thư viện in lỗi có header.
-            key_file = ROOT / ".secrets" / "groq_api_key"
-            if key_file.is_file():
-                run.secrets.append(key_file.read_text(encoding="utf-8").strip())
             for variant in range(3 if args.profile == "benchmark" else 1):
                 demo = temp / f"demo-{variant}"
                 demos.append(demo)  # Ghi trước init để cleanup cả lượt bootstrap lỗi.
@@ -300,7 +296,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int)
     defaults = llm_defaults()
     parser.add_argument("--llm-model", default=defaults.get("INSIGHTAGENT_LLM_MODEL") or None,
-                        help="Model Groq cho benchmark/smoke (mặc định theo .env); key đọc từ .secrets/groq_api_key")
+                        help="Model Ollama local cho benchmark/smoke (mặc định theo .env, không thì qwen3:4b-instruct)")
     args = parser.parse_args()
     if args.area != "all" and args.profile != "quick":
         parser.error("--area chỉ dành cho quick; regression luôn chạy đầy đủ")

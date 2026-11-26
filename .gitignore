@@ -2,7 +2,6 @@
 .venv/
 __pycache__/
 *.py[cod]
-.ipynb_checkpoints/
 .~lock.*#
 
 # Dữ liệu & kết quả phân tích
@@ -11,7 +10,6 @@ outputs/
 
 # Thư mục runtime database & kết quả cục bộ
 var/
-*.duckdb
 *.sqlite3
 
 # Cấu hình môi trường chứa mật khẩu (BẢO MẬT)

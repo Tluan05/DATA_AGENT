@@ -28,7 +28,7 @@ PostgreSQL "warehouse" (tách khỏi DB catalog của ứng dụng)
    ▲
 semantic/contracts/olist-v1.toml ← hợp đồng ngữ nghĩa: thực thể, nhãn tiếng Việt, cột, metric KPI (ghim SHA-256)
    │
-Agent (Groq) → grammar/grounding/compiler/policy đọc hợp đồng → MCP → worker chỉ đọc → evidence
+Agent (LLM local Qwen3 4B Instruct qua Ollama) → grammar/grounding/compiler/policy đọc hợp đồng → MCP → worker chỉ đọc → evidence
    (evidence ghi thêm load_id + SHA-256 file nguồn của lần nạp đang dùng)
 ```
 
@@ -114,15 +114,15 @@ role đọc do CLI tạo bằng `--reader-password-file`; lineage nằm trong tr
 
 ### P3 — Hợp đồng Olist và Agent trên dữ liệu thật (vừa)
 
-**Trạng thái: đã triển khai 25/11/2026, chưa nghiệm thu.** Smoke Groq chưa chạy lại đủ (hết hạn mức
-ngày) và còn 14 phát hiện review cần sửa, trong đó 4 phát hiện có thể trả số sai trên Olist.
+**Trạng thái: đã triển khai 25/11/2026, chưa nghiệm thu.** Smoke trên Olist chưa chạy lại đủ (Groq hết hạn mức
+ngày; Agent nay dùng model local) và còn 14 phát hiện review cần sửa, trong đó 4 phát hiện có thể trả số sai trên Olist.
 
 - `semantic/olist.toml`: nhãn tiếng Việt (đơn hàng, dòng hàng, sản phẩm, ngành hàng, người bán, khách
   hàng, thanh toán, đánh giá, bang, thành phố…), vai trò cột, giới hạn kỳ.
 - Đăng ký nguồn Olist; bắt đầu với phép đọc **không phải KPI** (đếm, liệt kê, nhóm theo chiều) trong
   lúc chờ phê duyệt KPI (mục 5). KPI chưa duyệt giữ `business_approved=false`, Agent hỏi lại.
 - Giao diện: tab Database chọn được nguồn Olist.
-- **Cổng nghiệm thu:** smoke với Groq trên Olist; không có câu trả lời số liệu sai trên bộ câu hỏi mới.
+- **Cổng nghiệm thu:** smoke với model local trên Olist; không có câu trả lời số liệu sai trên bộ câu hỏi mới.
 
 ### P4 — Gỡ luồng CSV (vừa)
 
@@ -172,8 +172,8 @@ Baseline SQL CSV không có bản thay thế trên database demo trong đợt n�
 | Tách semantic layer làm đổi hành vi Agent | P1 chỉ di chuyển, không đổi; gate bằng toàn bộ test + chạy lại offline kế hoạch đã lưu + benchmark |
 | Grammar tiếng Việt chưa đủ từ vựng cho Olist | Từ vựng nằm trong hợp đồng; lưới an toàn `unbound_literals` hỏi lại thay vì trả số sai |
 | Truy vấn chậm trên bảng 100K+ dòng | Index khóa ngoại, `statement_timeout`, giới hạn 4 bảng/JOIN như hiện tại |
-| Context gửi Groq lớn hơn (9 bảng) | Bước chọn bảng chỉ nạp schema bảng được chọn; ngân sách 12.000 byte đã có |
-| Hạn mức free Groq khi benchmark | Chạy theo đợt, dừng khi chạm hạn mức (đã có cơ chế) |
+| Context gửi model lớn hơn (9 bảng) | Bước chọn bảng chỉ nạp schema bảng được chọn; ngân sách 7.000 byte của model local kiểm trước khi gửi |
+| Model local nhỏ (4B) kém hơn model cloud | Ràng buộc schema cứng, grammar/hợp đồng nhận điều kiện; đo bằng benchmark riêng |
 | Dữ liệu cá nhân (thành phố, mã bưu chính) | Chỉ chạy local, không gửi dòng dữ liệu cho LLM (đã đúng theo thiết kế) |
 
 ## 7. Ngoài phạm vi lần này

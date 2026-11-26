@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { CellValue } from "../lib/types";
 
-// Render giá trị bằng React text để CSV/SQL chứa HTML không được thực thi.
+// Render giá trị bằng React text để dữ liệu nguồn chứa HTML không được thực thi.
 // Giữ thứ tự cột từ backend và phân biệt null với chuỗi rỗng, số 0 hoặc false.
 // memo: bảng tới 500 dòng không render lại khi component cha đổi state khác (vd. gõ phím).
 export const DataTable = memo(function DataTable({

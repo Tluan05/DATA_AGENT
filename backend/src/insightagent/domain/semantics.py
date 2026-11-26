@@ -76,6 +76,9 @@ class UnsupportedSpec(StrictModel):
 
 class ClarificationTexts(StrictModel):
     """Câu hỏi lại có ví dụ riêng của nguồn; mặc định trung tính cho nguồn chưa khai báo."""
+    # `no_table` và `schema_conflict` không còn được đọc từ khi gỡ adapter Groq: Ollama ràng buộc schema lúc
+    # giải mã nên không báo xung đột để chuyển thành câu hỏi lại. Giữ để hợp đồng đã ghim SHA vẫn đọc
+    # được (StrictModel cấm khóa lạ); bỏ khỏi TOML và tại đây ở phiên bản hợp đồng kế tiếp.
     no_table: str = "Câu hỏi chưa gắn được với dữ liệu của nguồn. Hãy hỏi về các bảng của nguồn đang chọn."
     schema_conflict: str = ("Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; "
                             "hãy nêu rõ chỉ số, cột cần lọc và giá trị, hoặc tách thành câu đơn giản hơn.")

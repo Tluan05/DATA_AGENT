@@ -13,7 +13,7 @@ DA_agent/
 │   │   ├── services/                # Registry nguồn, schema, query, run
 │   │   ├── agent/                   # Workflow, state, ports, prompts, answers
 │   │   │   ├── planning/            # Models, grammar, grounding, compiler, context
-│   │   │   └── providers/           # Adapter Groq
+│   │   │   └── providers/           # Adapter LLM local (Ollama)
 │   │   ├── mcp/                     # Client, server, contracts, tools
 │   │   ├── database/
 │   │   │   ├── catalog/             # Connection, schema, repositories, migrations
@@ -106,7 +106,7 @@ truyền cấu hình và đường dẫn tuyệt đối tường minh.
 | PostgreSQL nguồn `retail_demo` | Bốn bảng bán hàng giả lập cho test/benchmark |
 
 `database/` chỉ chứa mã nguồn. Dữ liệu, `var/`, `outputs/`, secrets và volume giữ
-vị trí/chính sách ignore cũ, không đưa vào package. README gốc tiếp tục rỗng.
+vị trí/chính sách ignore cũ, không đưa vào package. `README.md` gốc là trang giới thiệu dự án.
 
 ## Chạy và kiểm chứng
 
@@ -129,14 +129,9 @@ dùng interpreter đó. Kiểm CLI/API/migration/worker/MCP và mượn runtime 
 AST tests chặn phụ thuộc sai tầng và vòng import tĩnh. Refactor giữ endpoint, MCP
 payload, SQL policy, evidence, prompt version và ngân sách model. Đổi vị trí file
 làm implementation hash thay đổi; không sửa metadata benchmark lịch sử hoặc gán
-điểm cũ cho bản mới. Xem [báo cáo tái cấu trúc](../reports/tai_cau_truc_2026-11-06.md).
+điểm cũ cho bản mới.
 
-Sau bước chuyển module, đợt rà soát bổ sung kiểm literal/logic/kỳ/sort của Agent,
-envelope model/MCP, binding catalog và vòng đời demo/UI. Đây là các sửa lỗi có
-regression riêng, không phải thay đổi folder đơn thuần. Chi tiết và đối chiếu
-kết quả tại [báo cáo rà soát](../reports/ra_soat_sau_tai_cau_truc_2026-11-06.md).
-
-## Phân nhóm file hỗ trợ sau rà soát toàn repository
+## Phân nhóm file hỗ trợ
 
 Các script riêng backend nằm ở `backend/scripts/`, gọi runtime qua package đã
 cài editable. Không thêm bản sao/wrapper ở root:
@@ -158,17 +153,12 @@ Ví dụ xem tùy chọn mà không khởi động API, model hoặc database:
 .venv/bin/python backend/scripts/demo_database.py --help
 ```
 
-CI và tests dùng đường dẫn mới. Các câu lệnh trong báo cáo lịch sử giữ vị trí
-tại mốc đã ghi; hướng dẫn chạy hiện tại nằm trong `docs/engineering/`.
-
 Frontend chỉ còn feature `live` (chọn nguồn, chat, xem dữ liệu); `src/lib/types.ts` chứa kiểu ô dữ liệu,
 `src/features/live/types.ts` chứa hợp đồng evidence. TypeScript kiểm cả import/parameter không dùng.
 
 `evaluation/` giữ oracle/scoring riêng, không được đóng vào wheel runtime.
 Pyproject, requirements, Docker/Compose, CI và Alembic config vẫn ở root vì phục
-vụ cả workspace/package. Báo cáo hạn chế bản 0.2 trước đây tên `fiixloi.md` đã
-chuyển về [reports/han_che_2026-10-28.md](../reports/han_che_2026-10-28.md); nội dung
-lịch sử giữ nguyên, chỉ sửa bốn đường dẫn link theo vị trí mới.
+vụ cả workspace/package.
 
 Không dọn `data/`, `var/`, `outputs/`, secrets, volume hoặc artifacts lịch sử để
 làm cây thư mục ngắn hơn. `.venv`, cache Python, `node_modules`, `dist` và metadata

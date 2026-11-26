@@ -1,6 +1,9 @@
 """Schema giả lập cho test policy/workflow, không kết nối database thật."""
-from insightagent.database.postgres.demo import SOURCE_ID, semantic_contract
+from insightagent.database.postgres.demo import semantic_contract
 from insightagent.domain.models import SourceContext, TableInfo, ColumnInfo, RelationInfo
+
+# UUID cố định của nguồn demo trong test (instance thật do demo_database.py tạo UUID riêng).
+SOURCE_ID = "d7bb3bda-f3f1-4e8d-9a7b-587b523315bf"
 
 
 # Dựng đủ tên cột và FK để kiểm policy/workflow; kiểu text đơn giản hóa này

@@ -130,7 +130,7 @@ class CompositionContractsTests(unittest.TestCase):
 
     def test_injected_constructors_do_not_touch_files_databases_or_processes(self):
         from insightagent.agent.workflow import LocalAgent
-        from insightagent.agent.providers.groq import GroqModel
+        from insightagent.agent.providers.ollama import OllamaModel
         from insightagent.database.config import SourceConfig
         from insightagent.evidence.store import EvidenceStore
         from insightagent.services.source_queries import SourceService
@@ -154,7 +154,7 @@ class CompositionContractsTests(unittest.TestCase):
                 sources = SourceService(root, catalog, [config], evidence=evidence)
                 runner = RunService(sources, repository=repository,
                                     model_factory=models, client_factory=clients)
-                LocalAgent(GroqModel("test-key"), Mock())
+                LocalAgent(OllamaModel(), Mock())
             self.assertFalse(root.exists(), "Constructor không được tạo storage trước bootstrap")
             self.assertIs(sources.catalog, catalog)
             self.assertIs(runner.repository, repository)

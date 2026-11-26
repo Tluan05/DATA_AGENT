@@ -127,34 +127,6 @@ input:not([type="file"]) {
 input::placeholder {
   color: #a1aaa3;
 }
-.metric {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.metric > span {
-  font-size: 11px;
-  color: #7b887f;
-}
-.metric strong {
-  font-size: 28px;
-  letter-spacing: -1px;
-  font-weight: 500;
-}
-.metric em {
-  font-size: 13px;
-  font-style: normal;
-  letter-spacing: 0;
-  color: #8b978d;
-}
-.metric small {
-  font-size: 10px;
-  color: #95a08f;
-}
 .table-scroll {
   overflow: auto;
   max-height: 520px;
@@ -215,18 +187,6 @@ tbody tr:hover {
   border: 1px solid #f0d5c9;
   color: #9b5141;
 }
-.loading {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 11px;
-  line-height: 1.6;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .actions {
   display: flex;
   gap: 10px;
@@ -246,12 +206,6 @@ tbody tr:hover {
   display: none !important;
 }
 @media (max-width: 1100px) {
-  .metric {
-    padding: 16px;
-  }
-  .metric strong {
-    font-size: 24px;
-  }
   th,
   td {
     padding: 12px 18px;

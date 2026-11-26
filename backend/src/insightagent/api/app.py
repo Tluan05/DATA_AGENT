@@ -27,8 +27,8 @@ def create_app(data_root: Path | None = None, database_url: str | None = None, *
     API tạo đúng một runner, còn API/MCP dùng chung các service và policy nghiệp vụ.
     """
     bundle = create_services(data_root, database_url, sources_config=sources_config)
-    # Composition dùng Groq theo INSIGHTAGENT_LLM_MODEL; RunService chỉ phụ thuộc factory/ports đã inject.
-    # Key đọc ở lượt chat đầu tiên nên API không cần key để phục vụ xem dữ liệu nguồn.
+    # Composition dùng Ollama local theo INSIGHTAGENT_LLM_MODEL/INSIGHTAGENT_OLLAMA_URL; RunService chỉ phụ
+    # thuộc factory/ports đã inject. API không cần Ollama chạy để phục vụ xem dữ liệu nguồn.
     models = model_factory or model_factory_from_settings(llm_settings_from_env())
     # Pin cả storage lẫn catalog đã bootstrap; process MCP có thể chạy từ cwd khác API.
     # URL chứa credential chỉ đi qua env riêng của child, không xuất hiện trong tool/prompt.

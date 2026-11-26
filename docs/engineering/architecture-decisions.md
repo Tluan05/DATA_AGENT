@@ -8,7 +8,7 @@
   catalog và transaction hoàn tất run. Migration đóng gói cùng database module.
 - Giữ protocol/entrypoint cũ qua facade/launcher mỏng; không sao chép nghiệp vụ.
 - Xem [cấu trúc sản phẩm](project-structure.md) và
-  [bằng chứng refactor](../reports/tai_cau_truc_2026-11-06.md). Điểm model frozen
+  bằng chứng refactor (đã gỡ, xem lịch sử Git). Điểm model frozen
   trước refactor không được gán thành kết quả đo trên source hash mới.
 
 ## MCP local — quyết định lịch sử
@@ -61,3 +61,17 @@ luồng CSV và module EDA). Metadata dataset CSV cũ được lưu trữ ở b�
 - Thứ tự triển khai giữ ứng dụng luôn có một đường dữ liệu hoạt động: semantic layer (không đổi hành
   vi) → warehouse Olist → Agent trên Olist → gỡ luồng CSV. Xem
   [kế hoạch hợp nhất](../product/ke_hoach_hop_nhat_database.md).
+
+## LLM local thay cho API cloud — 25/11/2026
+
+- Agent dùng **Qwen3 4B Instruct chạy local qua Ollama** (`agent/providers/ollama.py`); adapter Groq, API key
+  và secret Compose đã gỡ. Lý do: hạn mức gói miễn phí (200.000 token/ngày) không đủ cho benchmark/smoke,
+  và dữ liệu câu hỏi/schema không rời khỏi máy.
+- Adapter chỉ nhận địa chỉ local (loopback, `host.docker.internal` cho Compose), không fallback cloud.
+  Structured output bằng `format` của Ollama, ràng buộc cứng cả biên cấm (model 4B hay tự thêm trường thừa);
+  `enum` cạnh `anyOf` được chuẩn hóa vì Ollama bỏ qua dạng đó. Hệ quả: điều kiện mà grammar chưa nhận ra bị
+  bỏ lúc giải mã thay vì thành `LLM_SCHEMA_CONFLICT` như Groq, nên grammar/hợp đồng phải nhận ra điều kiện
+  (cụm nghiệp vụ cố định, lưới an toàn `unbound_literals`). Nhánh workflow đổi `LLM_SCHEMA_CONFLICT` thành
+  câu hỏi lại đã gỡ; output sai schema là `LLM_INVALID_OUTPUT` (run thất bại, không che lỗi runtime).
+- Ngân sách context kiểm trước khi gửi (7.000 byte, cận trên số token) vì Ollama tự cắt prompt dài mà không
+  báo. Chất lượng model local phải đo bằng benchmark riêng; không dùng số của Groq.

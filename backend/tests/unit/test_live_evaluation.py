@@ -164,7 +164,7 @@ class EvaluationSummaryTests(unittest.TestCase):
 
 
 class FakeBenchmarkTests(unittest.IsolatedAsyncioTestCase):
-    """Chạy toàn runner bằng adapters giả; không gọi Groq, DB thật hay đọc key thật."""
+    """Chạy toàn runner bằng adapters giả; không gọi model local, DB thật hay mạng."""
     async def test_fake_benchmark_writes_freeze_scores_and_runtime_without_network(self):
         # Thử toàn runner bằng adapters giả; không chạm .env, DB, model hoặc artifact cũ.
         config = FixtureVerificationTests().config()
@@ -174,8 +174,8 @@ class FakeBenchmarkTests(unittest.IsolatedAsyncioTestCase):
         outcome = {"status": "succeeded", "error": None, "decision": {"status": "ready"}, "confirmed": {},
                    "llm_calls": 2, "result": {"result_id": "fake-result", "sql": "SELECT COUNT(*) AS value FROM retail.customers",
                    "columns": ["value"], "column_types": ["20"], "rows": [{"value": 3}], "truncated": False}}
-        model = Mock(usage=[{"prompt_tokens": 1}], provider="groq", model="openai/gpt-oss-20b",
-                     base_url="https://api.groq.com/openai/v1")
+        model = Mock(usage=[{"prompt_tokens": 1}], provider="ollama", model="qwen3:4b-instruct",
+                     base_url="http://127.0.0.1:11434")
         agent = Mock()
         agent.run = AsyncMock(return_value=outcome)
         with TemporaryDirectory() as directory:
@@ -200,5 +200,6 @@ class FakeBenchmarkTests(unittest.IsolatedAsyncioTestCase):
             record = json.loads((args.output / "cases.jsonl").read_text())
             self.assertTrue(record["correct"])
             self.assertTrue(record["turns"][0]["score"]["answer_correct"])
-            self.assertEqual((metadata["provider"], metadata["model"]), ("groq", "openai/gpt-oss-20b"))
+            self.assertEqual((metadata["provider"], metadata["model"]), ("ollama", "qwen3:4b-instruct"))
+            self.assertEqual(metadata["config"]["num_ctx"], 8192)
             self.assertNotIn("runtime_after_case", record)

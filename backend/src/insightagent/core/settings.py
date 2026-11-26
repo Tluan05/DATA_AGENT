@@ -78,29 +78,18 @@ def database_url_from_env() -> str | URL | None:
 
 @dataclass(frozen=True)
 class LLMSettings:
-    """Model Groq của process; key không nằm ở đây mà trong file secret được trỏ tới."""
-    model: str | None
-    api_key_file: Path
+    """LLM local của process: model Ollama và địa chỉ Ollama (None = mặc định của adapter)."""
+    model: str | None = None
+    base_url: str | None = None
 
 
-# Đọc INSIGHTAGENT_LLM_MODEL/API_KEY_FILE. Key mặc định ở .secrets/groq_api_key (thư mục đã
-# gitignore). Groq là LLM duy nhất; giá trị provider cũ khác "groq" (vd. ollama) bị từ chối để
-# không âm thầm gửi câu hỏi lên cloud khi người dùng tưởng đang chạy local.
+# Đọc INSIGHTAGENT_LLM_MODEL và INSIGHTAGENT_OLLAMA_URL. LLM duy nhất là Ollama local; giá trị provider
+# khác "ollama" (vd. provider cloud cũ còn sót trong `.env`) bị từ chối để không âm thầm gửi câu hỏi lên cloud. Adapter tự kiểm địa
+# chỉ chỉ thuộc máy local.
 def llm_settings_from_env() -> LLMSettings:
     provider = os.getenv("INSIGHTAGENT_LLM_PROVIDER", "").strip().lower()
-    if provider not in ("", "groq"):
-        raise ValueError("Chỉ hỗ trợ Groq; bỏ INSIGHTAGENT_LLM_PROVIDER hoặc đặt bằng groq.")
+    if provider not in ("", "ollama"):
+        raise ValueError("Chỉ hỗ trợ LLM local qua Ollama; bỏ INSIGHTAGENT_LLM_PROVIDER hoặc đặt bằng ollama.")
     model = os.getenv("INSIGHTAGENT_LLM_MODEL", "").strip() or None
-    key_file = os.getenv("INSIGHTAGENT_LLM_API_KEY_FILE", "").strip()
-    return LLMSettings(model, Path(key_file) if key_file else workspace_root() / ".secrets" / "groq_api_key")
-
-
-# Đọc secret một dòng (API key); thiếu file hoặc rỗng thì báo lỗi rõ, không in nội dung.
-def read_secret_file(path: Path) -> str:
-    try:
-        secret = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        raise ValueError(f"Không đọc được file secret: {path}") from None
-    if not secret:
-        raise ValueError(f"File secret rỗng: {path}")
-    return secret
+    base_url = os.getenv("INSIGHTAGENT_OLLAMA_URL", "").strip() or None
+    return LLMSettings(model, base_url)

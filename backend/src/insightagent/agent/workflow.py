@@ -53,8 +53,6 @@ MAX_LLM_CALLS = 5
 ROW_LIMIT = 100
 # Trần số bảng trong một context/truy vấn (khớp TableSelection và SQL policy).
 MAX_CONTEXT_TABLES = 4
-# Câu hỏi lại khi model không gắn được câu hỏi với bảng nào (`clarifications.no_table`) hoặc cần
-# điều kiện ngoài grammar (`clarifications.schema_conflict`) lấy từ hợp đồng của nguồn, có ví dụ riêng.
 # Câu hỏi lại khi nguồn chưa có hợp đồng ngữ nghĩa khớp phiên bản đã đăng ký.
 UNMAPPED_CLARIFICATION = "Nguồn chưa có định nghĩa chỉ số được xác nhận."
 
@@ -136,18 +134,10 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
         decision = QueryDecision(status="needs_input", clarification=contract.locked_metric_message(metric))
         run.last_decision = decision.model_dump()
         return {"tables": [], "decision": run.last_decision, "status": decision.status}
-    try:
-        selection = await run.generate(TableSelection, select_tables_prompt(contract),
-                                       {"question": state["question"], "previous": state["previous"], "allowed_tables": allowed})
-    except LiveError as exc:
-        if exc.code != "LLM_SCHEMA_CONFLICT":
-            raise
-        # Provider đã chặn output ngoài danh mục (vd. danh sách rỗng cho câu chào hỏi/injection):
-        # không có bảng nào được dùng, nên hỏi lại an toàn và không đọc schema hay truy vấn.
-        run.trace.append({"step": "select_tables_schema_conflict", "code": "LLM_SCHEMA_CONFLICT"})
-        decision = QueryDecision(status="needs_input", clarification=contract.clarifications.no_table)
-        run.last_decision = decision.model_dump()
-        return {"tables": [], "decision": run.last_decision, "status": decision.status}
+    # Output được ràng buộc theo schema lúc giải mã (Ollama `format`); output sai schema là lỗi
+    # LLM_INVALID_OUTPUT của adapter, làm run thất bại chứ không bị đổi thành câu hỏi lại.
+    selection = await run.generate(TableSelection, select_tables_prompt(contract),
+                                   {"question": state["question"], "previous": state["previous"], "allowed_tables": allowed})
     tables = list(dict.fromkeys(selection.tables))
     if not set(tables) <= set(allowed):
         raise LiveError("TABLE_NOT_ALLOWED", "Model chọn bảng ngoài nguồn")
@@ -255,31 +245,21 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
     groups = sorted(requested_groups(question, base_table, source_context)) if base_table and metric not in (None, "inspect") else []
     distinct = expected_count_distinct(question, previous, base_table, source_context, metric) if base_table else None
     filters = sorted(filter_columns(question, previous, base_table, source_context, metric)) if base_table else []
-    try:
-        draft = await run.generate(QueryPlanDraft, query_plan_prompt(contract), {
-            "question": question,
-            "previous": _previous_plan_for_prompt(previous),
-            "columns": {table["name"]: [column["name"] for column in table["columns"]] for table in state["context"]["tables"]},
-            # Các khóa `_` là ràng buộc schema cho structured output, không được gửi vào prompt.
-            "_bounds": planning_bounds(question, previous, source_context),
-            "_line_scope": planning_line_scope(question, previous, source_context),
-            "_metrics": contract.metric_names(),
-            "_metric": metric,
-            "_base": base_table,
-            "_columns": projection,
-            "_groups": groups,
-            "_count_distinct": distinct,
-            "_filter_columns": filters,
-        })
-    except LiveError as exc:
-        if exc.code != "LLM_SCHEMA_CONFLICT":
-            raise
-        # Model cần điều kiện/trường mà grammar không xác minh được cho câu này (vd. lọc theo cách
-        # diễn đạt chưa hỗ trợ). Hỏi lại thay vì báo lỗi, và không chạy truy vấn rộng hơn yêu cầu.
-        run.trace.append({"step": "plan_schema_conflict", "code": "LLM_SCHEMA_CONFLICT"})
-        decision = QueryDecision(status="needs_input", clarification=contract.clarifications.schema_conflict)
-        run.last_decision = decision.model_dump()
-        return {"decision": run.last_decision, "status": decision.status}
+    draft = await run.generate(QueryPlanDraft, query_plan_prompt(contract), {
+        "question": question,
+        "previous": _previous_plan_for_prompt(previous),
+        "columns": {table["name"]: [column["name"] for column in table["columns"]] for table in state["context"]["tables"]},
+        # Các khóa `_` là ràng buộc schema cho structured output, không được gửi vào prompt.
+        "_bounds": planning_bounds(question, previous, source_context),
+        "_line_scope": planning_line_scope(question, previous, source_context),
+        "_metrics": contract.metric_names(),
+        "_metric": metric,
+        "_base": base_table,
+        "_columns": projection,
+        "_groups": groups,
+        "_count_distinct": distinct,
+        "_filter_columns": filters,
+    })
     plan = QueryPlan(status="ready", **draft.model_dump())
     run.last_intent = plan.model_dump()
     try:

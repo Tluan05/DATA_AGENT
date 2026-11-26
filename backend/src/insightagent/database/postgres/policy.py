@@ -1,4 +1,4 @@
-"""Policy PostgreSQL riêng; không nới policy DuckDB để model chạy qua.
+"""SQL policy cho nguồn PostgreSQL; không nới policy để query/model chạy qua.
 
 Guard KPI (điều kiện hợp lệ, một tiền tệ, phép tổng hợp đúng cột, không nhân grain) đọc từ hợp đồng
 ngữ nghĩa của nguồn (`SourceContext.semantics`), không gắn cứng tên bảng/cột của nguồn demo.

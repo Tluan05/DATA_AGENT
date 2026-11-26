@@ -1,4 +1,4 @@
-"""Sáu lượt API/Groq/MCP thật trên demo riêng; có thể gửi lượt đầu bằng Chromium."""
+"""Sáu lượt API/LLM local (Ollama)/MCP thật trên demo riêng; có thể gửi lượt đầu bằng Chromium."""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,7 @@ import tempfile
 import time
 
 import httpx
-from insightagent.agent.providers.groq import DEFAULT_MODEL
+from insightagent.agent.providers.ollama import DEFAULT_MODEL
 from insightagent.agent.prompts import PROMPT_VERSION
 from insightagent.evidence.validation import validate_evidence
 from insightagent.services.source_registry import load_sources
@@ -113,7 +113,7 @@ def main(args: argparse.Namespace) -> None:
     assert args.sources.resolve() == (args.demo / "sources.json").resolve()
     state = json.loads((args.demo / "demo-state.json").read_text(encoding="utf-8"))
     assert state["source_id"] == source_id and state.get("instance_token")
-    metadata = {"provider": "groq", "model": args.llm_model or DEFAULT_MODEL, "prompt_version": PROMPT_VERSION,
+    metadata = {"provider": "ollama", "model": args.llm_model or DEFAULT_MODEL, "prompt_version": PROMPT_VERSION,
                 "fixture": "retail-demo-v0", "scope": "6 smoke turns; không phải benchmark giữ lại"}
     (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="insightagent-live-smoke-") as temporary, ExitStack() as stack:
@@ -242,7 +242,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--demo", type=Path, required=True)
     parser.add_argument("--browser", action="store_true")
-    parser.add_argument("--llm-model", help="Model Groq; bỏ trống để dùng model mặc định")
+    parser.add_argument("--llm-model", help="Model Ollama local; bỏ trống để dùng model mặc định")
     # TERM từ runner phải unwind ExitStack để đóng browser/API trước khi process kết thúc.
     def interrupted(_signum, _frame):
         raise KeyboardInterrupt

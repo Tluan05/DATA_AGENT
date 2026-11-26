@@ -100,8 +100,8 @@ Kiểm chứng sau khi tách: 5 notebook/22 cell code chạy thành công bằng
 - Evaluator v2 giữ vai trò/kiểu/thứ tự, chấm mỗi lượt, xác minh fixture thực tế;
   thêm challenge riêng, freeze code/suite và quan sát runtime. Không tự khẳng định
   chất lượng đạt mục tiêu hoặc challenge là tập mù.
-- Chi tiết kiểm thử, benchmark và giới hạn: [báo cáo cải tiến](../reports/cai_tien_2026-11-06.md).
-  Có [kịch bản demo portfolio](../engineering/demo-portfolio.md); chưa chạy CI remote.
+- Chi tiết kiểm thử, benchmark và giới hạn: báo cáo cải tiến (đã gỡ, xem lịch sử Git).
+  Có kịch bản demo portfolio (đã gỡ, xem lịch sử Git); chưa chạy CI remote.
 
 
 ## Tổ chức backend theo module sản phẩm — 06/11/2026
@@ -116,7 +116,7 @@ Kiểm chứng sau khi tách: 5 notebook/22 cell code chạy thành công bằng
 - Kiểm chứng: 130 unit, 13 contracts, 9 PostgreSQL integration, 20 frontend tests
   và build đạt; baseline CSV/MCP mỗi runner 18 đáp án; wheel ngoài checkout đạt.
 - Không chạy lại model thật hoặc gán điểm frozen cho source sau refactor.
-  Xem [báo cáo tái cấu trúc](../reports/tai_cau_truc_2026-11-06.md).
+  Xem báo cáo tái cấu trúc (đã gỡ, xem lịch sử Git).
 
 ## Rà soát sau tái cấu trúc — 06/11/2026
 
@@ -130,7 +130,7 @@ Kiểm chứng sau khi tách: 5 notebook/22 cell code chạy thành công bằng
   và build đạt; 18 CSV results và 5 plan/SQL trước–sau khớp, 4 HTTP request capture
   giữ prompt/schema/options; MCP baseline và wheel ngoài checkout đạt.
 - Không chạy lại model thật; điểm frozen không áp cho implementation mới. Xem
-  [báo cáo rà soát chi tiết](../reports/ra_soat_sau_tai_cau_truc_2026-11-06.md).
+  báo cáo rà soát chi tiết (đã gỡ, xem lịch sử Git).
 
 ## Tối ưu bố trí file toàn repository — 06/11/2026
 
@@ -159,7 +159,7 @@ Kiểm chứng sau khi tách: 5 notebook/22 cell code chạy thành công bằng
 - Không sửa runtime/model/prompt/policy; chưa chạy lại full benchmark hoặc đổi
   mức nghiệm thu chất lượng. Kiểm độc lập dữ liệu demo sau probe và dọn đúng
   process/container của phiên thử. Không dùng hoặc thay dữ liệu thật.
-- Xem [báo cáo kiểm chứng](../reports/kiem_chung_runtime_2026-11-07.md).
+- Xem báo cáo kiểm chứng (đã gỡ, xem lịch sử Git).
 
 
 ## Chuẩn hóa kiểm thử và báo cáo — 07/11/2026
@@ -169,7 +169,7 @@ báo cáo JSON/log bền, CI upload artifact có whitelist và Playwright extra 
 Thêm 10 test runner; regression cuối đạt 253 phép kiểm tra, browser sáu lượt đạt,
 probe evaluator hai mode đạt và SIGTERM thật được ghi interrupted/dọn đúng demo.
 Không đổi SQL policy/prompt/model hoặc tuyên bố đạt benchmark đầy đủ.
-Xem [hướng dẫn](../engineering/testing.md) và [báo cáo](../reports/toi_uu_test_2026-11-07.md).
+Xem [hướng dẫn](../engineering/testing.md) và báo cáo (đã gỡ, xem lịch sử Git).
 
 ## Sửa lỗi sau rà soát code — 25/11/2026
 
@@ -347,4 +347,30 @@ Giai đoạn P4 của [kế hoạch hợp nhất một luồng database](../prod
   wheel chuyển sang API/MCP/hợp đồng đóng gói và `insightagent-load`.
 - Tài liệu hiện hành (AGENTS.md, phát triển, cấu trúc, MCP, nguồn live, hợp đồng V1, frontend) cập nhật
   theo kiến trúc một luồng; báo cáo và lịch sử cũ giữ nguyên.
+
+## LLM local Qwen3 4B Instruct thay Groq; dọn dự án — 25–26/11/2026
+
+- Gỡ Groq/API cloud: xóa `agent/providers/groq.py` và test, cấu hình API key (`LLMSettings.api_key_file`,
+  `read_secret_file`), secret `groq_api_key` trong Compose, bước che key trong runner. Thêm
+  `agent/providers/ollama.py`: chỉ địa chỉ local (loopback, `host.docker.internal`), `format` = JSON schema,
+  temperature 0, `num_ctx` 8192, ngân sách 7.000 byte kiểm trước khi gửi, không retry, kiểm lại output bằng
+  schema và Pydantic. `enum` cạnh `anyOf` được chuẩn hóa vì Ollama bỏ qua dạng đó (làm follow-up trả
+  `metric: null`). Model mặc định `qwen3:4b-instruct`; cấu hình `INSIGHTAGENT_LLM_MODEL`,
+  `INSIGHTAGENT_OLLAMA_URL`; provider khác `ollama` bị từ chối.
+- Thử nới biên cấm lúc giải mã để model báo xung đột thay vì bỏ điều kiện: model 4B tự thêm trường thừa
+  (filter `eligible is_null`, cột `net_amount`) nên câu cơ bản cũng bị hỏi lại; quay về ràng buộc cứng, điều
+  kiện chưa nhận ra phải được chặn ở grammar/hợp đồng (ghi trong ADR).
+- Kiểm chứng: `model-smoke` 6/6 lượt đạt với model local (7–13 giây/lượt, RTX 3050 4 GB).
+- Gỡ phần còn sót của Groq (26/11): hai nhánh workflow đổi `LLM_SCHEMA_CONFLICT` thành câu hỏi lại (Ollama
+  không sinh mã này) cùng hai test của chúng. Câu hỏi lại `no_table`/`schema_conflict` trong hợp đồng chưa
+  xóa vì đổi TOML làm lệch SHA đã ghim; bỏ ở phiên bản hợp đồng kế tiếp.
+- Dọn dự án: viết `README.md`; gỡ tài liệu của luồng CSV/EDA và kế hoạch cũ (roadmap, `plan.md`,
+  `technical.md`, audit, báo cáo thời CSV; còn trong lịch sử Git); viết lại `docs/index.md` và hợp đồng V1;
+  bỏ `file_for` không dùng, chuyển `SOURCE_ID` cố định của demo sang helper test; gỡ khỏi `.venv` các gói
+  không còn thuộc dependency (Jupyter, duckdb, pandas, numpy..., 735 MB → 328 MB); xóa cache, `frontend/dist`
+  và file key Groq không còn dùng.
+- Dọn tiếp (27/11): rà code chết bằng phân tích AST (định nghĩa không ai gọi, import thừa, re-export chỉ test
+  dùng, hàm trùng thân), không còn code runtime thừa. Bỏ CSS của giao diện EDA cũ (`.metric`, `.loading`,
+  `@keyframes spin`), import thừa trong `test_local_agent.py`, mẫu ignore `*.duckdb`/`.ipynb_checkpoints/`;
+  sửa comment/mô tả còn nhắc DuckDB, upload CSV, Online Retail II.
 

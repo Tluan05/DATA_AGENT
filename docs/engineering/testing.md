@@ -12,7 +12,7 @@ regression không chứng minh chất lượng hiểu câu hỏi của model.
 | Sửa backend thường ngày | `.venv/bin/python scripts/run_checks.py quick --area backend` | Unit, fake LLM, policy, migration, kiến trúc |
 | Sửa frontend thường ngày | `.venv/bin/python scripts/run_checks.py quick --area frontend` | Node test runner và TypeScript |
 | Kiểm nhanh hai phía | `.venv/bin/python scripts/run_checks.py quick` | Hai nhóm trên |
-| Trước bàn giao/CI | `.venv/bin/python scripts/run_checks.py regression` | Unit, frontend, contract, hai baseline, pip check, wheel, build và PostgreSQL riêng |
+| Trước bàn giao/CI | `.venv/bin/python scripts/run_checks.py regression` | Unit, frontend, contract, pip check, wheel, build và PostgreSQL riêng (nguồn live và loader warehouse) |
 | Kiểm model/API local | `.venv/bin/python scripts/run_checks.py model-smoke` | Sáu lượt thật, một PostgreSQL demo mới |
 | Kiểm trình duyệt thật | `.venv/bin/python scripts/run_checks.py browser` | Sáu lượt tương tự; lượt đầu qua Chromium → Vite proxy → API, mở evidence và refresh |
 | Đánh giá model đầy đủ | `.venv/bin/python scripts/run_checks.py benchmark --suite legacy --mode both` | Ba PostgreSQL riêng, evaluator hiện có, cả baseline/workflow |
@@ -27,8 +27,8 @@ hai lượt model nếu cần đo latency; runner chưa có khóa model giữa c
 
 Các profile cần IPC local. `regression` cần Docker và image `postgres:17-alpine`;
 runner tạo PostgreSQL tmpfs localhost mới, không dùng cấu hình `INSIGHTAGENT_TEST_SOURCES`
-ngoài môi trường. Các profile model cần API key Groq trong `.secrets/groq_api_key` và mạng; model mặc định
-theo `.env` hoặc `--llm-model`. Không tự đổi model khi thiếu điều kiện. Benchmark mặc định không nằm trong CI.
+ngoài môi trường. Các profile model cần Ollama đang chạy với model local (mặc định `qwen3:4b-instruct`,
+theo `.env` hoặc `--llm-model`); không cần mạng hay API key. Không tự đổi model khi thiếu điều kiện. Benchmark mặc định không nằm trong CI.
 
 Profile browser dùng Playwright đã ghim trong extra tùy chọn `browser`, không
 bắt CI/regression tải adapter này:
@@ -67,13 +67,12 @@ infrastructure và catalog thử nghiệm có thể xóa sau lượt chạy.
 
 Summary dùng `running` trong lúc chạy; kết thúc là `passed`, `failed`,
 `environment_error` hoặc `interrupted`. Chỉ `passed` trả exit code 0. Thiếu socket,
-Docker hoặc API key Groq không được biến thành skipped/passed. Một assertion thất bại
+Docker hoặc Ollama/model local không được biến thành skipped/passed. Một assertion thất bại
 vẫn là thất bại, kể cả process trả 0. Bộ test không phát case hoặc smoke thiếu sáu
 lượt không thể xanh. Skip/expected failure của unittest cũng không được tính đạt.
 
 `case_total` đếm testcase đã phát event; không đếm build/typecheck/preflight thành
 case. Mỗi unittest có subtest vẫn tính một case, bất kỳ subtest lỗi làm case đó lỗi.
-Hai baseline có 18 đối chiếu SQL mỗi bộ; hai câu deferred của mỗi bộ không tính đạt.
 Nếu bị ngắt trước khi chạy hết, số case là số thực sự đã hoàn tất; đọc thêm stage
 và trạng thái chung, không lấy riêng tỷ lệ case đã hoàn tất để tuyên bố đạt.
 

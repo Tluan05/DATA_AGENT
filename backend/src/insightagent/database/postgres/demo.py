@@ -1,4 +1,4 @@
-"""Dữ liệu giả lập xác định; không phải KPI của Online Retail II."""
+"""Nguồn PostgreSQL demo: dữ liệu bán lẻ giả lập xác định cho test/benchmark, không phải KPI thật."""
 from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -7,8 +7,6 @@ import psycopg
 from psycopg import sql
 
 from insightagent.semantic import load_contract
-
-SOURCE_ID = "d7bb3bda-f3f1-4e8d-9a7b-587b523315bf"
 
 
 def demo_rows(variant: int = 0) -> dict:

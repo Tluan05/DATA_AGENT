@@ -86,7 +86,7 @@ class EvidenceTests(unittest.TestCase):
     def test_live_payload_budget_includes_checksum_envelope(self):
         """Checksum thêm bytes vào response, không được vượt cap sau bước kiểm size."""
         from tests.helpers.services import service_bundle
-        from insightagent.database.postgres.demo import SOURCE_ID
+        from tests.helpers.live import SOURCE_ID
         from insightagent.database.config import SourceConfig
         from tests.helpers.services import source_service as SourceService
         from tests.helpers.live import context

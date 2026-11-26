@@ -414,7 +414,7 @@ class QueryPlanTests(unittest.TestCase):
     def test_schema_pins_metric_that_grounding_will_accept(self):
         """Follow-up "Còn tháng 2/2026?" phải giữ metric lượt trước: schema chỉ cho đúng metric đó.
 
-        Groq `gpt-oss-20b` từng trả `inspect` cho câu này khoảng 3/4 lần, khiến grounding hỏi lại.
+        Model từng trả `inspect` cho câu này khoảng 3/4 lần, khiến grounding hỏi lại.
         Schema và grounding dùng chung `expected_metric`, nên không còn giá trị chắc chắn bị từ chối.
         """
         from insightagent.agent.planning.grammar import expected_metric

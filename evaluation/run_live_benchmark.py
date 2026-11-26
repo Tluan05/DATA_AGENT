@@ -1,4 +1,4 @@
-"""Đánh giá Agent với model Groq thật, không đưa ground truth vào Agent/context."""
+"""Đánh giá Agent với LLM local thật (Ollama), không đưa ground truth vào Agent/context."""
 import argparse
 import asyncio
 from collections import Counter, defaultdict
@@ -14,7 +14,7 @@ import time
 from uuid import uuid4
 from insightagent.bootstrap import create_services, model_factory_from_settings
 from insightagent.core.settings import LLMSettings
-from insightagent.agent.providers.groq import MAX_OUTPUT_TOKENS, TEMPERATURE
+from insightagent.agent.providers.ollama import MAX_OUTPUT_TOKENS, NUM_CTX, TEMPERATURE
 from insightagent.agent.workflow import LocalAgent
 from insightagent.agent.prompts import PROMPT_VERSION
 from insightagent.mcp.client import connect
@@ -134,14 +134,13 @@ async def evaluate(args):
     # Phải khớp dữ liệu/schema thật trước bất kỳ lời gọi model, không chỉ ghi manifest dự kiến.
     configs, verified = verify_sources(paths)
     project = Path(__file__).resolve().parents[1]
-    # Key đọc từ .secrets/groq_api_key qua composition root; tạo thử một model để lỗi cấu hình dừng
-    # trước inference. Metadata ghi model/endpoint, không bao giờ ghi key.
-    make_model = model_factory_from_settings(
-        LLMSettings(getattr(args, "llm_model", None), project / ".secrets" / "groq_api_key"), seed=args.seed)
+    # Tạo thử một model để lỗi cấu hình (địa chỉ ngoài máy local) dừng trước inference.
+    make_model = model_factory_from_settings(LLMSettings(getattr(args, "llm_model", None)), seed=args.seed)
     sample = make_model()
     metadata = {"provider": sample.provider, "model": sample.model, "endpoint": sample.base_url,
                 "prompt_version": PROMPT_VERSION, "evaluator_version": EVALUATOR_VERSION,
-                "config": {"temperature": TEMPERATURE, "max_output_tokens": MAX_OUTPUT_TOKENS, "strict_schema": True, "seed": args.seed},
+                "config": {"temperature": TEMPERATURE, "max_output_tokens": MAX_OUTPUT_TOKENS, "num_ctx": NUM_CTX,
+                           "format_schema": True, "seed": args.seed},
                 "source_verification_before": verified, "split_policy": "family-disjoint", "started_at": time.time(),
                 "suite": exposure, "suite_sha256": hashlib.sha256(suite_path.read_bytes()).hexdigest(),
                 "heldout_blind": exposure["blind"], "heldout_note": exposure["reason"],
@@ -258,9 +257,9 @@ if __name__ == "__main__":
     parser.add_argument("--suite", choices=["legacy", "release", "coverage"], default="legacy",
                         help="60 case lịch sử, 20 challenge phát hành, hoặc 52 case đo độ phủ (hỏi tự nhiên, hệ thống, injection)")
     parser.add_argument("--limit", type=positive_limit)
-    parser.add_argument("--llm-model", help="Model Groq; bỏ trống để dùng model mặc định (key: .secrets/groq_api_key)")
+    parser.add_argument("--llm-model", help="Model Ollama local; bỏ trống để dùng model mặc định (qwen3:4b-instruct)")
     parser.add_argument("--family", action="append", help="Probe theo họ câu hỏi; không thay thế đánh giá đầy đủ")
     parser.add_argument("--repeat", type=int, choices=range(1, 6), default=1)
-    parser.add_argument("--seed", type=int, default=0, help="Seed gửi Groq và dùng cho thứ tự case")
+    parser.add_argument("--seed", type=int, default=0, help="Seed gửi model local và dùng cho thứ tự case")
     parser.add_argument("--shuffle", action="store_true", help="Xáo thứ tự có seed, giữ cùng thứ tự giữa hai mode")
     asyncio.run(evaluate(parser.parse_args()))

@@ -3,13 +3,12 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 from sqlalchemy.engine import URL
-from insightagent.core.settings import (LLMSettings, load_dotenv, data_dir_from_env, database_url_from_env,
-                                        read_secret_file)
+from insightagent.core.settings import LLMSettings, load_dotenv, data_dir_from_env, database_url_from_env
 from insightagent.database.catalog import Catalog
 from insightagent.database.catalog.repositories.runs import RunRepository
 from insightagent.database.config import SourceConfig
 from insightagent.evidence.store import EvidenceStore
-from insightagent.agent.providers.groq import GroqModel
+from insightagent.agent.providers.ollama import DEFAULT_BASE_URL, OllamaModel
 from insightagent.domain.errors import LiveError
 from insightagent.services.source_queries import SourceService
 from insightagent.services.source_registry import load_sources
@@ -75,19 +74,15 @@ def create_services(data_root: Path | None = None, database_url: str | URL | Non
 
 
 def model_factory_from_settings(settings: LLMSettings, *, seed: int | None = None):
-    """Trả hàm tạo model Groq cho mỗi run; đây là nơi duy nhất đọc API key.
+    """Trả hàm tạo model Ollama local cho mỗi run; cấu hình chỉ được đọc ở composition root.
 
-    Key được đọc ở lần tạo model đầu tiên rồi giữ trong closure: API vẫn khởi động và phục vụ
-    xem dữ liệu nguồn khi chưa có key, còn lượt chat báo `LLM_CONFIG` rõ ràng thay vì lỗi chung.
-    `agent/` chỉ nhận key qua constructor, không chạm file hay biến môi trường.
+    Không mở kết nối khi tạo: API vẫn khởi động và phục vụ xem dữ liệu khi Ollama chưa chạy, còn lượt
+    chat báo `LLM_UNAVAILABLE`/`LLM_CONFIG` rõ ràng. Địa chỉ ngoài máy local bị từ chối ngay (`LLM_CONFIG`).
+    `agent/` chỉ nhận cấu hình qua constructor, không chạm file hay biến môi trường.
     """
-    cached: dict[str, str] = {}
-
-    def create() -> GroqModel:
-        if "key" not in cached:
-            try:
-                cached["key"] = read_secret_file(settings.api_key_file)
-            except ValueError:
-                raise LiveError("LLM_CONFIG", "Chưa có API key Groq hợp lệ (.secrets/groq_api_key)") from None
-        return GroqModel(cached["key"], settings.model, seed=seed)
+    def create() -> OllamaModel:
+        try:
+            return OllamaModel(settings.base_url or DEFAULT_BASE_URL, settings.model, seed=seed)
+        except ValueError:
+            raise LiveError("LLM_CONFIG", "INSIGHTAGENT_OLLAMA_URL phải là HTTP tới máy local") from None
     return create

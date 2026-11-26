@@ -1,4 +1,4 @@
-"""Vòng đời process worker cô lập có deadline, dùng chung cho DuckDB và PostgreSQL."""
+"""Vòng đời process worker cô lập có deadline, dùng cho truy vấn nguồn PostgreSQL."""
 import subprocess
 import sys
 

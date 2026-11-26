@@ -1,7 +1,7 @@
 type ValidationIssue = { loc?: Array<string | number>; msg?: string };
 
 // Gửi request cùng origin qua proxy /api và chuẩn hóa lỗi FastAPI cho giao diện.
-// Không retry tự động vì upload và query đều có thể tạo dữ liệu trên backend.
+// Không retry tự động vì query và lượt hỏi Agent đều ghi evidence/run trên backend.
 export async function request<T>(
   path: string,
   options: RequestInit = {},
