@@ -77,13 +77,15 @@ class UnsupportedSpec(StrictModel):
 class ClarificationTexts(StrictModel):
     """Câu hỏi lại có ví dụ riêng của nguồn; mặc định trung tính cho nguồn chưa khai báo."""
     # `no_table` và `schema_conflict` không còn được đọc từ khi gỡ adapter Groq: Ollama ràng buộc schema lúc
-    # giải mã nên không báo xung đột để chuyển thành câu hỏi lại. Giữ để hợp đồng đã ghim SHA vẫn đọc
-    # được (StrictModel cấm khóa lạ); bỏ khỏi TOML và tại đây ở phiên bản hợp đồng kế tiếp.
+    # giải mã nên không báo xung đột để chuyển thành câu hỏi lại. olist-v2 đã bỏ hai khóa này; trường vẫn giữ
+    # vì olist-v1/retail-demo-v1 (đã ghim SHA) còn khai báo (StrictModel cấm khóa lạ), và bỏ trường khỏi model
+    # làm đổi SHA của mọi hợp đồng. Bỏ khi các hợp đồng đó lên phiên bản mới.
     no_table: str = "Câu hỏi chưa gắn được với dữ liệu của nguồn. Hãy hỏi về các bảng của nguồn đang chọn."
     schema_conflict: str = ("Câu hỏi có điều kiện hoặc cách diễn đạt mà hệ thống chưa xác minh được; "
                             "hãy nêu rõ chỉ số, cột cần lọc và giá trị, hoặc tách thành câu đơn giản hơn.")
     base_mismatch: str = "Bảng gốc chưa khớp đối tượng mà bạn yêu cầu."
     bare_followup: str = "Giá trị follow-up chưa chỉ rõ cột cần thay; hãy nêu tên cột cần lọc."
+    # Cột ví dụ trong câu hỏi lại của lưới an toàn khi câu hỏi không nêu đúng một cột có nhãn.
     example_filter_column: str = "tên_cột"
     # {title}: tiêu đề metric; {definition}: định nghĩa đề xuất trong `metric_definitions`.
     locked_metric: str = ("Chỉ số \"{title}\" của nguồn này chưa được phê duyệt nghiệp vụ{definition}; hiện chỉ hỗ trợ "

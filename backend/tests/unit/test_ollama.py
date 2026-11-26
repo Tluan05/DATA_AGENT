@@ -6,9 +6,9 @@ from unittest.mock import patch
 import httpx
 
 from insightagent.agent.planning import QueryPlanDraft
-from insightagent.agent.planning.schema import prepare_request
+from insightagent.agent.planning.output_schema import prepare_request
 from insightagent.agent.providers.ollama import MAX_REQUEST_BYTES, OllamaModel
-from insightagent.domain.models import LiveError
+from insightagent.domain.models import AppError
 
 
 class Response:
@@ -104,7 +104,7 @@ class OllamaModelTests(unittest.IsolatedAsyncioTestCase):
     async def test_context_is_checked_before_sending_never_truncated_by_runtime(self):
         sent = []
         with patch("insightagent.agent.providers.ollama.httpx.AsyncClient", return_value=Client(None, sent, [])):
-            with self.assertRaisesRegex(LiveError, "CONTEXT_TOO_LARGE"):
+            with self.assertRaisesRegex(AppError, "CONTEXT_TOO_LARGE"):
                 await OllamaModel().generate(plan_request(question="a" * MAX_REQUEST_BYTES))
         self.assertEqual(sent, [])
 
@@ -120,14 +120,14 @@ class OllamaModelTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(code=code, response=type(response).__name__):
                 sent = []
                 with patch("insightagent.agent.providers.ollama.httpx.AsyncClient", return_value=Client(response, sent, [])):
-                    with self.assertRaisesRegex(LiveError, code):
+                    with self.assertRaisesRegex(AppError, code):
                         await OllamaModel().generate(plan_request())
                 self.assertEqual(len(sent), 1)
 
     async def test_forbidding_bounds_constrain_decoding_and_are_rechecked(self):
         """Biên cấm (filters tối đa 0) ràng buộc lúc giải mã; output vượt biên vẫn bị từ chối khi kiểm lại."""
         from insightagent.agent.planning import planning_bounds
-        from tests.helpers.live import context
+        from tests.helpers.contexts import context
         question = "Doanh thu GBP tháng 1/2026?"
         payload = {"question": question, "previous": {}, "columns": {"retail.order_lines": ["id", "net_amount", "currency"]},
                    "_bounds": planning_bounds(question, {}, context()), "_metric": "revenue",
@@ -138,17 +138,17 @@ class OllamaModelTests(unittest.IsolatedAsyncioTestCase):
                                filters=[{"column": "retail.orders.eligible", "op": "is_null", "value": None}]).model_dump()
         sent = []
         with patch("insightagent.agent.providers.ollama.httpx.AsyncClient", return_value=Client(reply(extra), sent, [])):
-            with self.assertRaisesRegex(LiveError, "LLM_INVALID_OUTPUT"):
+            with self.assertRaisesRegex(AppError, "LLM_INVALID_OUTPUT"):
                 await OllamaModel().generate(request)
         self.assertEqual(sent[0][1]["format"]["properties"]["filters"]["maxItems"], 0)
 
     async def test_schema_bounds_do_not_replace_business_validation(self):
         from insightagent.agent.planning import QueryPlan, planning_bounds, ground_plan
-        from tests.helpers.live import context
+        from tests.helpers.contexts import context
         hints = planning_bounds("Doanh thu GBP tháng 1/2026?", {}, context())
         self.assertEqual(hints, {"columns": False, "count_distinct": False, "group_by": False, "filters": False, "order_by": False})
         # Model bỏ qua hints vẫn không được chạy: backend giữ kiểm kỳ/tiền tệ.
-        with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
+        with self.assertRaisesRegex(AppError, "PLAN_NEEDS_INPUT"):
             ground_plan(QueryPlan(status="ready", metric="revenue", table="retail.order_lines", currency="GBP"),
                         "Doanh thu GBP tháng 1/2026?", {}, context())
 

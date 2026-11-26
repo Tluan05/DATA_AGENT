@@ -6,13 +6,13 @@ from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.evidence.store import EvidenceStore
 
 
 class EvidencePublicationTests(unittest.TestCase):
-    def live_result(self, identifier: str, value: str) -> dict:
-        """Nội dung evidence live hợp lệ (chưa có checksum) với mã giữ nguyên số 0 đầu."""
+    def evidence_body(self, identifier: str, value: str) -> dict:
+        """Nội dung evidence PostgreSQL hợp lệ (chưa có checksum) với mã giữ nguyên số 0 đầu."""
         return {"evidence_kind": "postgresql_live", "result_id": identifier, "source_id": str(uuid4()), "run_id": None,
                 "schema_revision": "a" * 64, "semantic_version": "retail-demo-v1", "sql": "SELECT id FROM retail.orders",
                 "started_at": "2026-11-05T00:00:00Z", "created_at": "2026-11-05T00:00:00Z", "duration_ms": 1.0,
@@ -23,13 +23,13 @@ class EvidencePublicationTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             store = EvidenceStore(Path(directory))
             identifier = str(uuid4())
-            content = self.live_result(identifier, "001")
-            store.write_live(content, 4096)
+            content = self.evidence_body(identifier, "001")
+            store.write_result(content, 4096)
             artifact = store.root / "results" / f"{identifier}.json"
             before = artifact.read_bytes()
             self.assertEqual(before, json.dumps(content, ensure_ascii=False, indent=2).encode())
-            with self.assertRaisesRegex(LiveError, "RESULT_EXISTS"):
-                store.write_live(self.live_result(identifier, "002"), 4096)
+            with self.assertRaisesRegex(AppError, "RESULT_EXISTS"):
+                store.write_result(self.evidence_body(identifier, "002"), 4096)
             self.assertEqual(artifact.read_bytes(), before)
             self.assertEqual(store.read(identifier)["rows"], [{"id": "001"}])
             self.assertEqual(list(artifact.parent.glob("*.tmp")), [])
@@ -42,9 +42,9 @@ class EvidencePublicationTests(unittest.TestCase):
             def publish(value):
                 """Mô phỏng hai writer va ID, lỗi còn lại không được thay nội dung winner."""
                 try:
-                    store.write_live(self.live_result(identifier, value), 4096)
+                    store.write_result(self.evidence_body(identifier, value), 4096)
                     return value
-                except LiveError as exc:
+                except AppError as exc:
                     self.assertEqual(exc.code, "RESULT_EXISTS")
                     return None
 
@@ -60,5 +60,5 @@ class EvidencePublicationTests(unittest.TestCase):
             store = EvidenceStore(Path(directory))
             with patch("insightagent.evidence.store.os.link", side_effect=OSError("test-only")):
                 with self.assertRaises(OSError):
-                    store.write_live(self.live_result(str(uuid4()), "001"), 4096)
+                    store.write_result(self.evidence_body(str(uuid4()), "001"), 4096)
             self.assertEqual(list((store.root / "results").iterdir()), [])

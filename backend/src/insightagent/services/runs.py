@@ -4,10 +4,10 @@ import fcntl
 import json
 from uuid import uuid4
 from insightagent.core.clock import now_utc
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.domain.semantics import contract_from
 from insightagent.agent.workflow import LocalAgent
-from insightagent.agent.planning.context import CONTEXT_KEYS
+from insightagent.agent.planning.followup_context import CONTEXT_KEYS
 from insightagent.agent.planning.grammar import starts_new_request
 
 
@@ -54,7 +54,7 @@ class RunService:
     def conversation(self, identifier: str) -> dict:
         row = self.repository.conversation(identifier)
         if not row:
-            raise LiveError("CONVERSATION_NOT_FOUND", "Hội thoại không tồn tại")
+            raise AppError("CONVERSATION_NOT_FOUND", "Hội thoại không tồn tại")
         self.sources.config(row["source_id"])
         return {"conversation_id": row["id"], "source_id": row["source_id"], "context": json.loads(row["context_json"])}
 
@@ -69,7 +69,7 @@ class RunService:
     def get(self, identifier: str) -> dict:
         row = self.repository.get(identifier)
         if not row:
-            raise LiveError("RUN_NOT_FOUND", "Run không tồn tại")
+            raise AppError("RUN_NOT_FOUND", "Run không tồn tại")
         body = json.loads(row["body_json"])
         self.conversation(row["conversation_id"])
         return body
@@ -79,7 +79,7 @@ class RunService:
     def history(self, conversation_id: str, *, limit: int = 50, offset: int = 0) -> list[dict]:
         self.conversation(conversation_id)
         if not 1 <= limit <= 100 or offset < 0:
-            raise LiveError("INVALID_ARGUMENT", "Phân trang cần limit 1–100 và offset không âm")
+            raise AppError("INVALID_ARGUMENT", "Phân trang cần limit 1–100 và offset không âm")
         return self.repository.history(conversation_id, limit, offset)
 
     # Thứ tự index giữ trình tự tool trong run, không phụ thuộc thứ tự trả hàng của DB.
@@ -90,7 +90,7 @@ class RunService:
     # Ghi queued và câu hỏi trước khi tạo task; một task đang chạy sẽ chặn yêu cầu mới.
     def submit(self, conversation_id: str, question: str) -> dict:
         if self.task and not self.task.done():
-            raise LiveError("RUN_BUSY", "Một run đang xử lý; chờ hoàn tất")
+            raise AppError("RUN_BUSY", "Một run đang xử lý; chờ hoàn tất")
         conversation = self.conversation(conversation_id)
         run_id = str(uuid4())
         body = {"run_id": run_id, "conversation_id": conversation_id, "source_id": conversation["source_id"],
@@ -122,7 +122,7 @@ class RunService:
         try:
             self._save(body)
             if len(question) > 6000:
-                raise LiveError("CONTEXT_TOO_LARGE", "Chuỗi làm rõ quá dài; hãy bắt đầu hội thoại mới với yêu cầu đầy đủ")
+                raise AppError("CONTEXT_TOO_LARGE", "Chuỗi làm rõ quá dài; hãy bắt đầu hội thoại mới với yêu cầu đầy đủ")
             model = self.model_factory()
             manager = self.client_factory()
             # Deadline gồm cả khởi động/discovery MCP; không chỉ tính graph/LLM.
@@ -154,7 +154,7 @@ class RunService:
             body.update(status="failed", error={"code": "RUN_INTERRUPTED", "message": "Runner dừng; không tự retry"})
         except TimeoutError:
             body.update(status="failed", error={"code": "RUN_TIMEOUT", "message": "Run quá hạn kể cả khởi động MCP; không tự retry"})
-        except LiveError as exc:
+        except AppError as exc:
             body.update(status="failed", error={"code": exc.code, "message": exc.message})
         except Exception:
             body.update(status="failed", error={"code": "RUN_FAILED", "message": "Workflow thất bại; kiểm tra cấu hình local, không tự retry"})

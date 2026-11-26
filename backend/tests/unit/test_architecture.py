@@ -70,7 +70,7 @@ class ArchitectureBoundariesTests(unittest.TestCase):
         self.assert_no_imports("agent", ("psycopg", "sqlite3", "sqlalchemy", "alembic",
                                          "secrets", "keyring", "getpass", "dotenv", "os", "pathlib", "io",
                                          "subprocess", "socket", "insightagent.services", "insightagent.semantic",
-                                         "insightagent.core.settings", "insightagent.database.config",
+                                         "insightagent.core.settings", "insightagent.database.source_config",
                                          "insightagent.mcp", "insightagent.api"))
         violations = []
         policies = {"insightagent.database.postgres.policy"}
@@ -131,9 +131,9 @@ class CompositionContractsTests(unittest.TestCase):
     def test_injected_constructors_do_not_touch_files_databases_or_processes(self):
         from insightagent.agent.workflow import LocalAgent
         from insightagent.agent.providers.ollama import OllamaModel
-        from insightagent.database.config import SourceConfig
+        from insightagent.database.source_config import SourceConfig
         from insightagent.evidence.store import EvidenceStore
-        from insightagent.services.source_queries import SourceService
+        from insightagent.services.sources import SourceService
         from insightagent.services.runs import RunService
 
         catalog = Mock()

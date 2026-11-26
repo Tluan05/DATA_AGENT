@@ -6,17 +6,18 @@ nghĩa của nguồn (`SourceContext.semantics`); phần kiểm hai chiều (kh�
 from datetime import date
 import re
 
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.domain.models import SourceContext
 from insightagent.domain.semantics import contract_from
-from insightagent.agent.planning.models import QueryPlan
+from insightagent.agent.planning.plan import QueryPlan
+from insightagent.agent.planning.compiler import required_tables
 from insightagent.agent.planning.grammar import (
     CURRENCY_CODES, GROUP_MARKER, _field_matches, _field_roles, _guard_single_request,
-    _literal_bound, _requested_metric, _requires_literal, _word_pattern,
+    _literal_bound, _outermost_columns, _requested_metric, _requires_literal,
     _guard_boolean_request, _literal_required_after, _raw_span, _without_quoted_literals, plain, requested_currencies, requested_period,
-    ALL_CURRENCY_TERMS, DISTINCT_TERMS, NULL_REQUEST, carries_line_scope, expected_base, expected_count_distinct,
-    expected_metric, requested_groups, requested_predicates,
-    requested_projection, unbound_literals, without_line_scope, without_metric_phrase,
+    ALL_CURRENCY_TERMS, DISTINCT_TERMS, LIMIT_REQUEST, NULL_REQUEST, carries_line_scope, expected_base, expected_count_distinct,
+    expected_metric, requested_groups, requested_predicates, requests_sort,
+    requested_projection, unbound_literals, unbound_numbers, unsupported_request, without_line_scope, without_metric_phrase,
 )
 
 
@@ -32,7 +33,7 @@ def qualify_columns(plan: QueryPlan, context: SourceContext) -> QueryPlan:
             return value
         candidates = [column for column in available if column.endswith("." + value)]
         if len(candidates) != 1:
-            raise LiveError("PLAN_REJECTED", "Cột viết tắt thiếu hoặc mơ hồ trong schema được chọn")
+            raise AppError("PLAN_REJECTED", "Cột viết tắt thiếu hoặc mơ hồ trong schema được chọn")
         return candidates[0]
     return plan.model_copy(update={
         "columns": [resolve(column) for column in plan.columns],
@@ -68,11 +69,11 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     model trả JSON hợp lệ. Mỗi trường kế thừa giữ nguyên trừ thay đổi tường minh.
     """
     def clarify(message: str) -> None:
-        raise LiveError("PLAN_NEEDS_INPUT", message)
+        raise AppError("PLAN_NEEDS_INPUT", message)
 
     contract = contract_from(context.semantics)
     text = plain(question)
-    if any(word in text for word in contract.unsupported.phrases):
+    if unsupported_request(text, contract):
         return plan.model_copy(update={"status": "unsupported", "clarification": contract.unsupported.message})
     if plan.status != "ready":
         return plan
@@ -139,6 +140,8 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     if plan.currency != expected_currency or (spec and spec.money and contract.currency_column and not expected_currency):
         clarify("Bạn muốn dùng tiền tệ nào? Kế hoạch chưa có tiền tệ được xác nhận.")
     expected_period = requested_period(question, carried, today or date.today())
+    if any(expected_period) and not contract.time_column:
+        clarify("Nguồn này không có cột thời gian; không lọc được theo kỳ.")
     if (plan.period_start, plan.period_end) != expected_period:
         clarify("Kế hoạch chưa khớp kỳ thời gian bạn yêu cầu; hãy xác nhận tháng/năm hoặc khoảng ngày.")
 
@@ -207,6 +210,10 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     fixed = {}
     for predicate in requested_predicates(text, contract):
         column = next((column for column in roles if column.endswith("." + predicate.column)), "")
+        if column in fixed and (fixed[column].op, fixed[column].value) != (predicate.op, predicate.value):
+            # "thanh toán boleto và voucher", "đơn đã giao và đã hủy": plan chỉ có AND, giữ một vế là bỏ
+            # âm thầm vế kia (trước đây chỉ đếm boleto/đơn đã giao).
+            clarify("Câu hỏi nêu nhiều giá trị trên cùng một cột; mỗi lượt chỉ lọc một giá trị, hãy tách thành từng câu.")
         fixed.setdefault(column, predicate)
         required_columns.add(column)
 
@@ -245,17 +252,25 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
     if clear_filters and any(item.model_dump() in old.get("filters", []) and item.column not in required_columns for item in plan.filters):
         clarify("Bạn đã yêu cầu bỏ lọc; kế hoạch vẫn giữ điều kiện cũ.")
 
+    # Cùng helper với compiler: kế hoạch cần bảng ngoài context, hoặc đếm dòng cần JOIN, thì hỏi lại thay
+    # vì để compiler/policy từ chối làm run thất bại (vd. "số dòng hàng tháng 1/2018" cần kỳ trên orders).
+    needed = required_tables(plan, context)
+    if not needed <= {table.name for table in context.tables}:
+        clarify("Kế hoạch cần bảng chưa được chọn cho điều kiện/chiều nhóm/kỳ; hãy nêu rõ đối tượng cần hỏi.")
+    if plan.metric == "row_count" and needed != {plan.table}:
+        clarify("Đếm dòng chỉ chạy trên một bảng (không JOIN, để không đổi grain) nhưng điều kiện, chiều nhóm "
+                "hoặc kỳ nằm ở bảng khác; hãy hỏi trên bảng chứa điều kiện đó hoặc tách câu hỏi.")
+
     # Limit/sort kế thừa nếu còn hợp lệ; số tháng/năm không được coi là số dòng yêu cầu.
     # "tối đa N" không thuộc grammar limit: grammar lọc dùng nó cho toán tử <=, và nếu
     # coi là LIMIT thì "số lượng tối đa 2" sẽ cắt còn 2 dòng mà không báo truncated.
     inherited_order, inherited_limit = _inherited_ordering(old, plan)
-    limit_match = re.search(r"\b(?:top|gioi han|chi(?: lay)?)\s+(\d+)\b", text)
+    limit_match = LIMIT_REQUEST.search(text)
     extreme = any(term in text for term in ("cao nhat", "lon nhat", "nhieu nhat", "muon nhat", "thap nhat", "nho nhat", "som nhat", "dau tien"))
     requested_limit = int(limit_match[1]) if limit_match else (1 if extreme else inherited_limit)
     if plan.limit != requested_limit:
         clarify("Giới hạn số dòng phải đúng yêu cầu hoặc được giữ nguyên từ câu trước.")
-    sort_requested = any(re.search(_word_pattern(term), text) for term in ("xep", "sap", "tang", "giam", "nhat", "dau tien", "top", "order by"))
-    if not sort_requested:
+    if not requests_sort(text):
         if [order.model_dump() for order in plan.order_by] != inherited_order:
             clarify("Thứ tự sắp xếp phải giữ nguyên; câu hiện tại chưa yêu cầu đổi thứ tự.")
     else:
@@ -291,8 +306,15 @@ def ground_plan(plan: QueryPlan, question: str, previous: dict, context: SourceC
                 clarify("Điều kiện phá hòa cần đúng cột và chiều sắp xếp được yêu cầu.")
     # Lưới an toàn cuối: giá trị riêng trong câu (vd. "Books", "P03") mà kế hoạch không dùng làm
     # filter nghĩa là có điều kiện bị bỏ hoặc chưa hiểu; hỏi lại thay vì trả số của tập rộng hơn.
-    missing = unbound_literals(question, [item.value for item in plan.filters if item.value], context)
+    # Số thừa (vd. "5 sao", "điểm từ 4") cũng là điều kiện bị bỏ, kể cả khi grammar không nhận ra cột nào.
+    values = [item.value for item in plan.filters if item.value]
+    missing = unbound_literals(question, values, context) + unbound_numbers(
+        question, values, plan.limit, (plan.period_start, plan.period_end))
     if missing:
+        # Gợi ý cột có nhãn trong câu (vd. "tiểu bang người bán SP" → seller_state); không có đúng một cột
+        # như vậy thì dùng ví dụ trung tính của hợp đồng, tránh gợi ý cột sai ("product_category_name = Paulo").
+        named = _outermost_columns(labels, roles)
+        column = named[0].rsplit(".", 1)[-1] if len(named) == 1 else contract.clarifications.example_filter_column
         clarify("Câu hỏi có giá trị chưa được dùng làm điều kiện (" + ", ".join(missing[:3]) + "); "
-                "hãy nêu rõ cột cần lọc, vd. " + contract.clarifications.example_filter_column + " = " + missing[0] + ".")
+                "hãy nêu rõ cột cần lọc, vd. " + column + " = " + missing[0] + ".")
     return plan

@@ -12,7 +12,7 @@ from insightagent.database.warehouse import cli
 from insightagent.database.warehouse.loader import manifest_sha256, verify_files
 from insightagent.database.warehouse.olist import OLIST
 from insightagent.database.warehouse.spec import Column, DatasetSpec, SourceFile, TableSpec
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 
 
 def tiny_spec(directory: Path, files: dict[str, str]) -> DatasetSpec:
@@ -73,17 +73,17 @@ class VerifyFilesTests(unittest.TestCase):
             self.assertEqual(set(verify_files(spec, directory)), {"people.csv", "bom.csv"})
             self.assertEqual(before, {path.name: path.read_bytes() for path in directory.iterdir()})
             (directory / "people.csv").write_text("id,name\n1,Ân\n", encoding="utf-8")
-            with self.assertRaisesRegex(LiveError, "LOAD_FILE_CHECKSUM"):
+            with self.assertRaisesRegex(AppError, "LOAD_FILE_CHECKSUM"):
                 verify_files(spec, directory)
             (directory / "people.csv").unlink()
-            with self.assertRaisesRegex(LiveError, "LOAD_FILE_MISSING"):
+            with self.assertRaisesRegex(AppError, "LOAD_FILE_MISSING"):
                 verify_files(spec, directory)
 
     def test_header_must_match_spec_order(self):
         with TemporaryDirectory() as folder:
             directory = Path(folder)
             spec = tiny_spec(directory, {"people.csv": "name,id\nAn,1\n"})
-            with self.assertRaisesRegex(LiveError, "LOAD_HEADER"):
+            with self.assertRaisesRegex(AppError, "LOAD_HEADER"):
                 verify_files(spec, directory)
 
     def test_manifest_identifies_the_file_set(self):
@@ -100,7 +100,7 @@ class LoadCliTests(unittest.TestCase):
             secret = Path(folder) / "admin.secret"
             secret.write_text("super-secret-value", encoding="utf-8")
             output = io.StringIO()
-            with patch.object(cli, "connect", side_effect=LiveError("LOAD_CONNECTION", "Không kết nối được warehouse")), \
+            with patch.object(cli, "connect", side_effect=AppError("LOAD_CONNECTION", "Không kết nối được warehouse")), \
                     redirect_stdout(output):
                 code = cli.main(["olist", "--source", folder, "--database", "warehouse", "--user", "postgres",
                                  "--password-file", str(secret)])

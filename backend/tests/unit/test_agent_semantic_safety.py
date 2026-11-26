@@ -4,8 +4,8 @@ import unicodedata
 import unittest
 
 from insightagent.agent.planning import QueryPlan, PlanFilter, PlanOrder, ground_plan, compile_plan, plan_context
-from insightagent.domain.errors import LiveError
-from tests.helpers.live import context
+from insightagent.domain.errors import AppError
+from tests.helpers.contexts import context
 
 
 class SemanticSafetyTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class SemanticSafetyTests(unittest.TestCase):
             columns=[f"retail.{table}.name"], filters=[PlanFilter(column=f"retail.{table}.{column}", op=op, value=value)])
 
     def assert_clarification(self, plan, question, previous=None):
-        with self.assertRaisesRegex(LiveError, "PLAN_NEEDS_INPUT"):
+        with self.assertRaisesRegex(AppError, "PLAN_NEEDS_INPUT"):
             ground_plan(plan, question, previous or {}, context(), today=date(2026,11,6))
 
     def test_text_case_accents_and_full_identifiers_are_not_interchangeable(self):

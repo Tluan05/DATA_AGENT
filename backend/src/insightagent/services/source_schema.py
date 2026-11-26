@@ -1,7 +1,8 @@
 """Khám phá context nguồn có revision và kiểm phạm vi bảng."""
-from insightagent.database.postgres.adapter import inspect_schema, read_connection
+from insightagent.database.postgres.connection import inspect_schema, read_connection
 from insightagent.domain.models import SourceContext, SourceTableList
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
+from insightagent.domain.limits import MAX_QUERY_TABLES
 
 
 class SourceSchemaService:
@@ -21,13 +22,13 @@ class SourceSchemaService:
     def context(self, source_id: str, tables: list[str] | None = None) -> SourceContext:
         config = self.registry.config(source_id)
         allowed = {f"{config.schema_name}.{name}" for name in config.tables}
-        if tables is not None and (not tables or len(tables) > 4 or len(set(tables)) != len(tables) or not set(tables) <= allowed):
-            raise LiveError("TABLE_NOT_ALLOWED", "Tập bảng ngoài phạm vi")
+        if tables is not None and (not tables or len(tables) > MAX_QUERY_TABLES or len(set(tables)) != len(tables) or not set(tables) <= allowed):
+            raise AppError("TABLE_NOT_ALLOWED", "Tập bảng ngoài phạm vi")
         with read_connection(config, self.timeout_ms) as connection:
             context = inspect_schema(connection, config)
         serialized = context.model_dump_json()
         if len(serialized.encode()) > 32768:
-            raise LiveError("CONTEXT_TOO_LARGE", "Schema vượt ngân sách context; không cắt âm thầm")
+            raise AppError("CONTEXT_TOO_LARGE", "Schema vượt ngân sách context; không cắt âm thầm")
         self.evidence.publish_context(context.schema_revision, serialized)
         self.repository.save_context(source_id, serialized)
         # Chỉ trả quan hệ nằm trọn trong tập đã chọn, không lộ schema các bảng còn lại.

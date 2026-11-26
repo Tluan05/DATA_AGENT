@@ -138,13 +138,13 @@ class LLMSettingsTests(unittest.TestCase):
     def test_model_factory_creates_local_model_and_rejects_remote_url(self):
         from insightagent.bootstrap import model_factory_from_settings
         from insightagent.core.settings import LLMSettings
-        from insightagent.domain.errors import LiveError
+        from insightagent.domain.errors import AppError
         model = model_factory_from_settings(LLMSettings())()
         self.assertEqual((model.provider, model.model, model.base_url), ("ollama", "qwen3:4b-instruct", "http://127.0.0.1:11434"))
         container = model_factory_from_settings(LLMSettings("qwen3:4b", "http://host.docker.internal:11434"))()
         self.assertEqual(container.model, "qwen3:4b")
         # Tạo factory không mở kết nối; địa chỉ ngoài máy local chỉ bị từ chối khi tạo model cho lượt chat.
         factory = model_factory_from_settings(LLMSettings(None, "https://api.groq.com"))
-        with self.assertRaises(LiveError) as raised:
+        with self.assertRaises(AppError) as raised:
             factory()
         self.assertEqual(raised.exception.code, "LLM_CONFIG")

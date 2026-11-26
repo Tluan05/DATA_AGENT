@@ -25,9 +25,9 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
-from insightagent.core.json import canonical_sha256
+from insightagent.core.canonical_json import canonical_sha256
 from insightagent.database.warehouse.spec import DatasetSpec, SourceFile, TableSpec
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 
 # Kích thước mỗi lần đọc file khi hash/COPY; giữ bộ nhớ ổn định với file hàng chục MB.
 CHUNK_BYTES = 1 << 20
@@ -99,15 +99,15 @@ def verify_files(spec: DatasetSpec, directory: Path) -> dict[str, int]:
     for item in spec.files:
         path = directory / item.filename
         if not path.is_file():
-            raise LiveError("LOAD_FILE_MISSING", f"Thiếu file nguồn {item.filename}")
+            raise AppError("LOAD_FILE_MISSING", f"Thiếu file nguồn {item.filename}")
         if file_sha256(path) != item.sha256:
-            raise LiveError("LOAD_FILE_CHECKSUM", f"{item.filename} khác bản đã kiểm chứng (SHA-256); "
+            raise AppError("LOAD_FILE_CHECKSUM", f"{item.filename} khác bản đã kiểm chứng (SHA-256); "
                                                   "cập nhật spec có review trước khi nạp")
         # utf-8-sig bỏ BOM đầu file (vd. file bản dịch ngành hàng) khi so header.
         with path.open(encoding="utf-8-sig", newline="") as stream:
             header = next(csv.reader(stream), [])
         if tuple(header) != item.columns:
-            raise LiveError("LOAD_HEADER", f"Header của {item.filename} không khớp spec")
+            raise AppError("LOAD_HEADER", f"Header của {item.filename} không khớp spec")
         sizes[item.filename] = path.stat().st_size
     return sizes
 
@@ -123,7 +123,7 @@ def connect(*, host: str, port: int, database: str, user: str, password_file: Pa
                                connect_timeout=5, application_name="insightagent-load", autocommit=True,
                                options="-c statement_timeout=900000 -c lock_timeout=10000 -c search_path=pg_catalog")
     except (OSError, psycopg.OperationalError):
-        raise LiveError("LOAD_CONNECTION", "Không kết nối được warehouse hoặc không đọc được file mật khẩu") from None
+        raise AppError("LOAD_CONNECTION", "Không kết nối được warehouse hoặc không đọc được file mật khẩu") from None
 
 
 def ensure_reader_role(connection: psycopg.Connection, reader_role: str, password_file: Path) -> bool:
@@ -137,9 +137,9 @@ def ensure_reader_role(connection: psycopg.Connection, reader_role: str, passwor
     try:
         password = password_file.read_text(encoding="utf-8").strip()
     except OSError:
-        raise LiveError("LOAD_ROLE", "Không đọc được file mật khẩu role đọc") from None
+        raise AppError("LOAD_ROLE", "Không đọc được file mật khẩu role đọc") from None
     if len(password) < 16:
-        raise LiveError("LOAD_ROLE", "Mật khẩu role đọc quá ngắn")
+        raise AppError("LOAD_ROLE", "Mật khẩu role đọc quá ngắn")
     role = sql.Identifier(reader_role)
     database = sql.Identifier(connection.info.dbname)
     with connection.transaction():
@@ -163,13 +163,13 @@ def load_dataset(connection: psycopg.Connection, spec: DatasetSpec, directory: P
     manifest = manifest_sha256(spec)
     lock_key = LOCK_PREFIX + spec.target_schema
     if not connection.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (lock_key,)).fetchone()[0]:
-        raise LiveError("LOAD_BUSY", "Một lần nạp khác đang chạy cho bộ dữ liệu này")
+        raise AppError("LOAD_BUSY", "Một lần nạp khác đang chạy cho bộ dữ liệu này")
     try:
         with connection.transaction():
             for statement in META_DDL:
                 connection.execute(statement)
         if not connection.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (reader_role,)).fetchone():
-            raise LiveError("LOAD_ROLE", "Role đọc chưa tồn tại; tạo role khi khởi tạo warehouse")
+            raise AppError("LOAD_ROLE", "Role đọc chưa tồn tại; tạo role khi khởi tạo warehouse")
         current = connection.execute(
             "SELECT load_id FROM meta.current_loads WHERE target_schema = %s AND manifest_sha256 = %s",
             (spec.target_schema, manifest)).fetchone()
@@ -201,14 +201,14 @@ def load_dataset(connection: psycopg.Connection, spec: DatasetSpec, directory: P
         except _QualityFailed as failed:
             _mark_failed(connection, load_id, "LOAD_QUALITY", failed.results)
             names = sorted({f"{r.table}.{r.check}" for r in failed.results if r.severity == "error" and not r.passed})
-            raise LiveError("LOAD_QUALITY", "Không công bố: luật chất lượng không đạt (" + ", ".join(names[:5]) + ")") from None
-        except LiveError as exc:
+            raise AppError("LOAD_QUALITY", "Không công bố: luật chất lượng không đạt (" + ", ".join(names[:5]) + ")") from None
+        except AppError as exc:
             _mark_failed(connection, load_id, exc.code, [])
             raise
         except psycopg.Error as exc:
             code = _error_code(exc)
             _mark_failed(connection, load_id, code, [])
-            raise LiveError(code, "Nạp dữ liệu thất bại; bản đang công bố giữ nguyên, không tự retry") from None
+            raise AppError(code, "Nạp dữ liệu thất bại; bản đang công bố giữ nguyên, không tự retry") from None
         return {"status": "published", "dataset": spec.name, "target_schema": spec.target_schema, "load_id": load_id,
                 "manifest_sha256": manifest, "raw_rows": raw_rows, "table_rows": table_rows,
                 "quality": [{**asdict(result), "passed": result.passed} for result in results]}
@@ -230,7 +230,7 @@ def _copy_raw(connection, spec: DatasetSpec, item: SourceFile, directory: Path, 
         "SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s "
         "ORDER BY ordinal_position", (spec.raw_schema, item.raw_table)).fetchall()]
     if existing != ["_load_id", *item.columns]:
-        raise LiveError("LOAD_RAW_SCHEMA", f"Bảng raw {item.raw_table} khác cột của spec; cần migration raw có review")
+        raise AppError("LOAD_RAW_SCHEMA", f"Bảng raw {item.raw_table} khác cột của spec; cần migration raw có review")
     stage = sql.Identifier("insightagent_stage_" + item.raw_table)
     connection.execute(sql.SQL("CREATE TEMP TABLE {} ({}) ON COMMIT DROP").format(stage, text_columns))
     digest = hashlib.sha256()
@@ -242,7 +242,7 @@ def _copy_raw(connection, spec: DatasetSpec, item: SourceFile, directory: Path, 
                 digest.update(chunk)
                 copy.write(chunk)
     if digest.hexdigest() != item.sha256:
-        raise LiveError("LOAD_FILE_CHECKSUM", f"{item.filename} thay đổi trong lúc nạp; hủy lần nạp")
+        raise AppError("LOAD_FILE_CHECKSUM", f"{item.filename} thay đổi trong lúc nạp; hủy lần nạp")
     return connection.execute(sql.SQL("INSERT INTO {} SELECT %s, * FROM pg_temp.{}").format(raw, stage),
                               (load_id,)).rowcount
 
@@ -268,7 +268,7 @@ def _build(connection, spec: DatasetSpec, load_id: str) -> tuple[dict[str, int],
                     target, sql.SQL(", ").join(sql.Identifier(c.name) for c in table.columns), expressions,
                     sql.Identifier(spec.raw_schema, table.source)), (load_id,)).rowcount
         except psycopg.errors.DataError:
-            raise LiveError("LOAD_CAST", f"Không chuyển được kiểu dữ liệu của bảng {table.name}; không loại dòng âm thầm") from None
+            raise AppError("LOAD_CAST", f"Không chuyển được kiểu dữ liệu của bảng {table.name}; không loại dòng âm thầm") from None
         raw_count = _scalar(connection, sql.SQL("SELECT count(*) FROM {} WHERE _load_id = %s").format(
             sql.Identifier(spec.raw_schema, table.source)), (load_id,))
         rows[table.name] = inserted

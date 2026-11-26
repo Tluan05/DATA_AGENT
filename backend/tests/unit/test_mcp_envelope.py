@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 from insightagent.domain.models import SourceTableList
 from insightagent.mcp.client import InsightMCPClient, MCPToolError
-from insightagent.mcp.contracts import LiveToolResponse
+from insightagent.mcp.contracts import TypedToolResponse
 
 TOOL = "list_source_tables"
 CATALOG = {"source_id": "s", "tables": ["retail.orders"], "semantic_version": "unmapped", "semantics": {"status": "UNMAPPED"}}
@@ -20,7 +20,7 @@ class MCPEnvelopeTests(unittest.IsolatedAsyncioTestCase):
             structured_content=body, is_error=is_error)))
         client = InsightMCPClient(sdk)
         client.tools[TOOL] = SimpleNamespace(input_schema={"type": "object", "properties": {}},
-            output_schema=LiveToolResponse[SourceTableList].model_json_schema())
+            output_schema=TypedToolResponse[SourceTableList].model_json_schema())
         try:
             return await client.call(TOOL, {})
         finally:

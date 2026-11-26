@@ -5,7 +5,7 @@ Luồng cố định, compile một lần khi import (xem `build_graph`):
     load_source_catalog → select_tables ─┬─ có bảng → load_selected_context → clarify_or_generate_sql
                                          │                                        ├─ ready → execute → validate → answer → END
                                          │                                        └─ khác  ──────────────────────→ answer → END
-                                         └─ không gắn được bảng (hỏi lại) ──────────────────────────────────→ answer → END
+                                         └─ ngoài phạm vi / KPI chưa duyệt (không gọi model) ───────────────→ answer → END
 
 Phân vai:
 - Model chỉ chọn bảng và điền `QueryPlanDraft` (chế độ baseline: sinh SQL một lần để đối chiếu).
@@ -29,18 +29,20 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from langsmith import tracing_context
 
-from insightagent.domain.errors import LiveError, MCPConnectionError, MCPToolError
+from insightagent.domain.errors import AppError, MCPConnectionError, MCPToolError
+from insightagent.domain.limits import MAX_QUERY_TABLES
 from insightagent.domain.models import SourceContext
 from insightagent.domain.semantics import SemanticContract, contract_from
-from insightagent.database.postgres.policy import confirmed_context, source_contract, validate_live_sql
+from insightagent.database.postgres.policy import confirmed_context, source_contract, validate_sql
 from insightagent.agent.ports import ModelPort, ToolPort
 from insightagent.agent.state import AgentState
 from insightagent.agent.planning import (QueryPlan, QueryPlanDraft, compile_plan, ground_plan, plan_context,
                                          planning_bounds, planning_line_scope)
-from insightagent.agent.planning.models import QueryDecision, TableSelection
+from insightagent.agent.planning.plan import MAX_COLUMNS, MAX_GROUP_BY, QueryDecision, TableSelection
 from insightagent.agent.planning.grammar import (expected_base, expected_count_distinct, expected_metric,
-                                                 filter_columns, requested_groups, requested_projection)
-from insightagent.agent.planning.schema import prepare_request
+                                                 filter_columns, plain, requested_groups, requested_projection,
+                                                 unsupported_request)
+from insightagent.agent.planning.output_schema import prepare_request
 from insightagent.agent.prompts import PROMPT_VERSION, baseline_sql_prompt, query_plan_prompt, select_tables_prompt
 from insightagent.agent.answers import render_decision_answer, render_result_answer, validate_evidence_binding
 
@@ -51,8 +53,6 @@ __all__ = ["LocalAgent", "QueryDecision", "TableSelection", "PROMPT_VERSION"]
 MAX_LLM_CALLS = 5
 # Số dòng tối đa tool trả về cho một kết quả của Agent.
 ROW_LIMIT = 100
-# Trần số bảng trong một context/truy vấn (khớp TableSelection và SQL policy).
-MAX_CONTEXT_TABLES = 4
 # Câu hỏi lại khi nguồn chưa có hợp đồng ngữ nghĩa khớp phiên bản đã đăng ký.
 UNMAPPED_CLARIFICATION = "Nguồn chưa có định nghĩa chỉ số được xác nhận."
 
@@ -101,7 +101,7 @@ class RunScope:
         """Gọi model với structured output; mọi lần gọi trong lượt dùng chung ngân sách."""
         self.llm_calls += 1
         if self.llm_calls > MAX_LLM_CALLS:
-            raise LiveError("LLM_BUDGET", "Hết ngân sách gọi model")
+            raise AppError("LLM_BUDGET", "Hết ngân sách gọi model")
         return await self.model.generate(prepare_request(output_type, instruction, payload))
 
 
@@ -124,8 +124,19 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
     run = runtime.context
     allowed = state["catalog"]["tables"]
     if run.baseline:
+        # Baseline đưa cả danh mục vào context, mà context chỉ nhận tối đa MAX_QUERY_TABLES bảng: báo rõ thay
+        # vì để get_source_context từ chối giữa chừng (vd. Olist có 8 bảng).
+        if len(allowed) > MAX_QUERY_TABLES:
+            raise AppError("TABLE_NOT_ALLOWED", f"Baseline chỉ chạy trên nguồn tối đa {MAX_QUERY_TABLES} bảng")
         return {"tables": allowed}
     contract = catalog_contract(state)
+    if unsupported_request(plain(state["question"]), contract):
+        # Khái niệm nguồn không có dữ liệu (trung bình, lợi nhuận...): trả lời ngay, không gọi model. Kiểm
+        # trước KPI chưa duyệt, để "doanh thu trung bình" nhận đúng lời giải thích ngoài phạm vi.
+        run.trace.append({"step": "select_tables_unsupported"})
+        decision = QueryDecision(status="unsupported", clarification=contract.unsupported.message)
+        run.last_decision = decision.model_dump()
+        return {"tables": [], "decision": run.last_decision, "status": decision.status}
     metric = expected_metric(state["question"], state["previous"], contract)
     if contract.locked_metric(metric):
         # KPI có định nghĩa đề xuất nhưng chưa phê duyệt: hỏi lại ngay, không gọi model, không đọc
@@ -140,21 +151,21 @@ async def select_tables(state: AgentState, runtime: Runtime[RunScope]) -> dict:
                                    {"question": state["question"], "previous": state["previous"], "allowed_tables": allowed})
     tables = list(dict.fromkeys(selection.tables))
     if not set(tables) <= set(allowed):
-        raise LiveError("TABLE_NOT_ALLOWED", "Model chọn bảng ngoài nguồn")
+        raise AppError("TABLE_NOT_ALLOWED", "Model chọn bảng ngoài nguồn")
     # Grammar đã biết chắc bảng gốc (vd. "loại tiền tệ" → order_lines) mà model không chọn thì vẫn
     # nạp schema của bảng đó; chỉ thêm context trong danh mục, grounding/policy vẫn kiểm như cũ.
-    # Đã đủ 4 bảng (trần context) thì không thêm; grounding sẽ hỏi lại nếu bảng gốc thiếu.
+    # Đã đủ trần context thì không thêm; grounding sẽ hỏi lại nếu bảng gốc thiếu.
     base = expected_base(state["question"], state["previous"], contract)
     base_table = next((table for table in allowed if base and table.endswith("." + base)), None)
-    if base_table and base_table not in tables and len(tables) < MAX_CONTEXT_TABLES:
+    if base_table and base_table not in tables and len(tables) < MAX_QUERY_TABLES:
         tables.append(base_table)
     run.trace.append({"step": "select_tables", "tables": tables})
     return {"tables": tables}
 
 
 def route_after_table_selection(state: AgentState) -> Literal["load_selected_context", "answer"]:
-    """Không chọn được bảng (đã quyết định hỏi lại) thì trả lời ngay, không đọc schema."""
-    return "answer" if state.get("status") == "needs_input" else "load_selected_context"
+    """Đã quyết định hỏi lại/ngoài phạm vi ở bước chọn bảng thì trả lời ngay, không đọc schema."""
+    return "answer" if state.get("status") in {"needs_input", "unsupported"} else "load_selected_context"
 
 
 async def load_selected_context(state: AgentState, runtime: Runtime[RunScope]) -> dict:
@@ -191,7 +202,7 @@ async def execute(state: AgentState, runtime: Runtime[RunScope]) -> dict:
             "schema_revision": state["context"]["schema_revision"], "tables": state["tables"],
             "metric": decision["metric"], "row_limit": ROW_LIMIT, "run_id": state["run_id"]})
     except MCPToolError as exc:
-        raise LiveError(exc.code, "Tool từ chối truy vấn; xem mã lỗi và trace") from None
+        raise AppError(exc.code, "Tool từ chối truy vấn; xem mã lỗi và trace") from None
     return {"result": result}
 
 
@@ -243,8 +254,21 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
     projection = sorted(requested_projection(question, base_table, source_context)) if base_table and metric == "inspect" else []
     # Chiều nhóm, đếm phân biệt và cột lọc grounding chấp nhận; schema chỉ cho đúng các giá trị này.
     groups = sorted(requested_groups(question, base_table, source_context)) if base_table and metric not in (None, "inspect") else []
+    # Helper grammar trả cột theo hợp đồng, kể cả cột của bảng model không chọn. Ghim schema chỉ bằng cột có
+    # trong context: cột ngoài context bị qualify_columns từ chối (PLAN_REJECTED), làm run thất bại.
+    available = {table["name"] + "." + column["name"] for table in state["context"]["tables"] for column in table["columns"]}
+    clarification = _clarify_before_model(projection, groups, available)
+    if clarification:
+        run.trace.append({"step": "clarify_before_model", "code": "PLAN_NEEDS_INPUT"})
+        decision = QueryDecision(status="needs_input", clarification=clarification)
+        run.last_decision = decision.model_dump()
+        return {"decision": run.last_decision, "status": decision.status}
     distinct = expected_count_distinct(question, previous, base_table, source_context, metric) if base_table else None
-    filters = sorted(filter_columns(question, previous, base_table, source_context, metric)) if base_table else []
+    if distinct is not None:
+        # Cột cần đếm nằm ngoài context thì chỉ còn `null`; grounding sẽ hỏi lại.
+        distinct = [column for column in distinct if column is None or column in available] or [None]
+    # None: chưa biết bảng gốc, không ghim; [] : không cột lọc nào grounding chấp nhận được, cấm filter.
+    filters = sorted(filter_columns(question, previous, base_table, source_context, metric) & available) if base_table else None
     draft = await run.generate(QueryPlanDraft, query_plan_prompt(contract), {
         "question": question,
         "previous": _previous_plan_for_prompt(previous),
@@ -270,13 +294,29 @@ async def _plan_and_compile(state: AgentState, run: RunScope, source_context: So
             run.trace.append({"step": "compile_query_plan", "tables": used_tables, "code": "OK"})
         else:
             decision = QueryDecision(status=plan.status, metric=plan.metric or "inspect", clarification=plan.clarification)
-    except LiveError as exc:
+    except AppError as exc:
         if exc.code != "PLAN_NEEDS_INPUT":
             raise
         plan = plan.model_copy(update={"status": "needs_input", "clarification": exc.message})
         decision = QueryDecision(status="needs_input", clarification=exc.message)
     run.last_intent, run.last_decision = plan.model_dump(), decision.model_dump()
     return {"intent": run.last_intent, "decision": run.last_decision, "status": decision.status}
+
+
+def _clarify_before_model(projection: list[str], groups: list[str], available: set[str]) -> str | None:
+    """Câu hỏi lại khi cột chiếu/chiều nhóm câu hỏi đòi không biểu diễn được trong kế hoạch; None nếu ổn.
+
+    Schema ghim đúng số phần tử theo các cột này: vượt trần của `QueryPlanDraft` thì output bị Pydantic từ
+    chối (LLM_INVALID_OUTPUT), cột ngoài context thì bị từ chối ở qualify_columns. Cả hai làm run thất bại,
+    trong khi grounding vốn hỏi lại cho các trường hợp này, nên hỏi lại ngay và không gọi model.
+    """
+    if len(groups) > MAX_GROUP_BY:
+        return f"Mỗi truy vấn tổng hợp tối đa {MAX_GROUP_BY} chiều nhóm; hãy bớt chiều hoặc tách câu hỏi."
+    if len(projection) > MAX_COLUMNS:
+        return f"Mỗi lượt liệt kê tối đa {MAX_COLUMNS} cột; hãy bớt cột cần xem."
+    if not set(projection) | set(groups) <= available:
+        return "Câu hỏi cần cột của bảng chưa được chọn (chiều nhóm hoặc cột cần xem); hãy nêu rõ đối tượng cần hỏi."
+    return None
 
 
 async def _generate_baseline_sql(state: AgentState, run: RunScope, source_context: SourceContext,
@@ -296,8 +336,8 @@ async def _generate_baseline_sql(state: AgentState, run: RunScope, source_contex
     })
     if decision.status == "ready":
         if not decision.sql:
-            raise LiveError("LLM_INVALID_OUTPUT", "Model không cung cấp SQL")
-        decision.sql = validate_live_sql(decision.sql, source_context, decision.metric)
+            raise AppError("LLM_INVALID_OUTPUT", "Model không cung cấp SQL")
+        decision.sql = validate_sql(decision.sql, source_context, decision.metric)
     run.last_decision = decision.model_dump()
     return {"decision": run.last_decision, "status": decision.status}
 
@@ -367,7 +407,7 @@ class LocalAgent:
                     GRAPH.ainvoke(initial, context=run, config={"recursion_limit": 25}), deadline)
         except asyncio.TimeoutError:
             outcome = {"status": "failed", "error": {"code": "RUN_TIMEOUT", "message": "Run quá hạn; không tự chạy lại"}}
-        except (LiveError, MCPToolError) as exc:
+        except (AppError, MCPToolError) as exc:
             outcome = {"status": "failed", "error": {"code": exc.code, "message": str(exc)}}
         except MCPConnectionError:
             outcome = {"status": "failed", "error": {"code": "MCP_CONNECTION_ERROR", "message": "Mất phản hồi tool; không tự retry"}}

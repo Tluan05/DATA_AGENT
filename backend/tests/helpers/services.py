@@ -1,7 +1,7 @@
 """Factory test cô lập, không nạp .env hay đăng ký database nguồn thật."""
 from pathlib import Path
 from insightagent.bootstrap import ServiceBundle, create_services
-from insightagent.services.source_queries import SourceService
+from insightagent.services.sources import SourceService
 
 
 def service_bundle(root: Path, database_url=None) -> ServiceBundle:

@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="610" viewBox="0 0 1170 610" font-family="'Noto Sans', 'DejaVu Sans', Arial, sans-serif">
+  <!-- Sơ đồ kiến trúc InsightAgent dùng trong README; xuất PNG bằng Chromium (assets/architecture.png). -->
+  <defs>
+    <marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0f766e"/>
+    </marker>
+    <marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+    </marker>
+    <marker id="slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="indigo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4338ca"/>
+    </marker>
+    <style>
+      .title { font-size: 17px; font-weight: 700; fill: #0f172a; }
+      .sub { font-size: 13.5px; fill: #475569; }
+      .edge { font-size: 12.5px; fill: #334155; }
+      .legend { font-size: 13px; fill: #334155; }
+    </style>
+  </defs>
+
+  <rect width="1170" height="610" fill="#ffffff"/>
+
+  <!-- Hàng 1: luồng hỏi đáp -->
+  <rect x="20" y="30" width="230" height="84" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="135" y="66" text-anchor="middle" class="title">Frontend</text>
+  <text x="135" y="90" text-anchor="middle" class="sub">React 19 + TypeScript</text>
+
+  <rect x="320" y="30" width="230" height="84" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="435" y="66" text-anchor="middle" class="title">FastAPI · RunService</text>
+  <text x="435" y="90" text-anchor="middle" class="sub">chỉ bind localhost</text>
+
+  <rect x="620" y="30" width="230" height="84" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="735" y="66" text-anchor="middle" class="title">Agent LangGraph</text>
+  <text x="735" y="90" text-anchor="middle" class="sub">grounding · compiler SQL</text>
+
+  <rect x="920" y="30" width="230" height="84" rx="12" fill="#fffbeb" stroke="#b45309" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="1035" y="66" text-anchor="middle" class="title">Qwen3 4B Instruct</text>
+  <text x="1035" y="90" text-anchor="middle" class="sub">Ollama local, không API key</text>
+
+  <!-- Hàng 2: hợp đồng, evidence, MCP, policy -->
+  <rect x="20" y="250" width="230" height="84" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="135" y="286" text-anchor="middle" class="title">Hợp đồng ngữ nghĩa</text>
+  <text x="135" y="310" text-anchor="middle" class="sub">semantic/contracts/*.toml</text>
+
+  <rect x="320" y="250" width="230" height="84" rx="12" fill="#eef2ff" stroke="#4338ca" stroke-width="2"/>
+  <text x="435" y="286" text-anchor="middle" class="title">Evidence bất biến</text>
+  <text x="435" y="310" text-anchor="middle" class="sub">SQL · revision · SHA-256</text>
+
+  <rect x="620" y="250" width="230" height="84" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="735" y="286" text-anchor="middle" class="title">MCP server</text>
+  <text x="735" y="310" text-anchor="middle" class="sub">3 tool, gọi chung service</text>
+
+  <rect x="920" y="250" width="230" height="84" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="1035" y="286" text-anchor="middle" class="title">SQL policy (sqlglot)</text>
+  <text x="1035" y="310" text-anchor="middle" class="sub">1 SELECT · ≤ 4 bảng · JOIN theo FK</text>
+
+  <!-- Hàng 3: nạp dữ liệu và thực thi -->
+  <rect x="20" y="460" width="230" height="84" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+  <text x="135" y="496" text-anchor="middle" class="title">data/olist/*.csv</text>
+  <text x="135" y="520" text-anchor="middle" class="sub">8 file, ghim SHA-256</text>
+
+  <rect x="320" y="460" width="230" height="84" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+  <text x="435" y="496" text-anchor="middle" class="title">insightagent-load</text>
+  <text x="435" y="520" text-anchor="middle" class="sub">ELT + kiểm chất lượng</text>
+
+  <path d="M620,474 v56 a115,12 0 0 0 230,0 v-56" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+  <ellipse cx="735" cy="474" rx="115" ry="12" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+  <text x="735" y="506" text-anchor="middle" class="title">PostgreSQL 17</text>
+  <text x="735" y="528" text-anchor="middle" class="sub">raw → olist → meta (lineage)</text>
+
+  <rect x="920" y="460" width="230" height="84" rx="12" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+  <text x="1035" y="496" text-anchor="middle" class="title">Worker chỉ đọc</text>
+  <text x="1035" y="520" text-anchor="middle" class="sub">timeout 5 s · tối đa 2 MiB</text>
+
+  <!-- Cạnh: luồng truy vấn -->
+  <line x1="252" y1="72" x2="316" y2="72" stroke="#0f766e" stroke-width="2" marker-end="url(#teal)"/>
+  <text x="285" y="62" text-anchor="middle" class="edge">HTTP</text>
+  <line x1="552" y1="72" x2="616" y2="72" stroke="#0f766e" stroke-width="2" marker-end="url(#teal)"/>
+  <text x="585" y="62" text-anchor="middle" class="edge">câu hỏi</text>
+  <line x1="735" y1="116" x2="735" y2="246" stroke="#0f766e" stroke-width="2" marker-end="url(#teal)"/>
+  <text x="745" y="186" class="edge">gọi tool qua stdio</text>
+  <line x1="852" y1="292" x2="916" y2="292" stroke="#0f766e" stroke-width="2" marker-end="url(#teal)"/>
+  <text x="885" y="282" text-anchor="middle" class="edge">SQL</text>
+  <line x1="1035" y1="336" x2="1035" y2="456" stroke="#0f766e" stroke-width="2" marker-end="url(#teal)"/>
+  <text x="1045" y="400" class="edge">SQL hợp lệ</text>
+  <line x1="918" y1="502" x2="854" y2="502" stroke="#0f766e" stroke-width="2" marker-end="url(#teal)"/>
+  <text x="885" y="492" text-anchor="middle" class="edge">chỉ đọc</text>
+
+  <!-- Cạnh: LLM chỉ lập kế hoạch -->
+  <line x1="854" y1="72" x2="916" y2="72" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" marker-start="url(#amber)" marker-end="url(#amber)"/>
+  <text x="885" y="62" text-anchor="middle" class="edge" font-size="11.5">QueryPlan</text>
+
+  <!-- Cạnh: evidence -->
+  <line x1="618" y1="292" x2="554" y2="292" stroke="#4338ca" stroke-width="2" marker-end="url(#indigo)"/>
+  <text x="585" y="282" text-anchor="middle" class="edge">ghi</text>
+
+  <!-- Cạnh: hợp đồng ngữ nghĩa và nạp dữ liệu -->
+  <polyline points="135,248 135,190 680,190 680,120" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#slate)"/>
+  <text x="300" y="181" class="edge">nhãn, metric KPI, điều kiện bắt buộc</text>
+  <line x1="252" y1="502" x2="316" y2="502" stroke="#475569" stroke-width="2" marker-end="url(#slate)"/>
+  <text x="285" y="492" text-anchor="middle" class="edge">kiểm</text>
+  <line x1="552" y1="502" x2="616" y2="502" stroke="#475569" stroke-width="2" marker-end="url(#slate)"/>
+  <text x="585" y="492" text-anchor="middle" class="edge">công bố</text>
+
+  <!-- Chú giải -->
+  <line x1="20" y1="586" x2="60" y2="586" stroke="#0f766e" stroke-width="2"/>
+  <text x="68" y="591" class="legend">Luồng hỏi đáp và truy vấn</text>
+  <line x1="290" y1="586" x2="330" y2="586" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="338" y="591" class="legend">LLM chỉ lập kế hoạch, không viết SQL, không thấy dữ liệu</text>
+  <line x1="760" y1="586" x2="800" y2="586" stroke="#475569" stroke-width="2"/>
+  <text x="808" y="591" class="legend">Nạp dữ liệu và hợp đồng của nguồn</text>
+</svg>

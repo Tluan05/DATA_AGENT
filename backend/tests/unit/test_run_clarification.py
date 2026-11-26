@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from insightagent.database.postgres.demo import semantic_contract
-from tests.helpers.live import SOURCE_ID
+from tests.helpers.contexts import SOURCE_ID
 from insightagent.services.runs import RunService
 
 CONVERSATION = "c-1"

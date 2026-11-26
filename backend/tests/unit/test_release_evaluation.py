@@ -13,9 +13,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(ROOT / "evaluation"))
 import release_cases
-from live_cases import cases as legacy_cases
-from live_scoring import typed_cell
-from run_live_benchmark import code_digest, suite_contract, summarize, verify_code_freeze
+from benchmark_cases import cases as legacy_cases
+from benchmark_scoring import typed_cell
+from run_benchmark import code_digest, suite_contract, summarize, verify_code_freeze
 from insightagent.database.postgres.demo import demo_rows
 
 
@@ -109,7 +109,7 @@ class ReleaseSuiteContractTests(unittest.TestCase):
 
     def test_changed_code_or_evaluator_invalidates_freeze(self):
         metadata = {"implementation_sha256": "implementation", "evaluator_sha256": "evaluator"}
-        with patch("run_live_benchmark.code_digest", side_effect=["implementation", "evaluator"]):
+        with patch("run_benchmark.code_digest", side_effect=["implementation", "evaluator"]):
             self.assertTrue(all(verify_code_freeze(Path("/not-read"), metadata).values()))
-        with patch("run_live_benchmark.code_digest", side_effect=["new-implementation", "new-evaluator"]):
+        with patch("run_benchmark.code_digest", side_effect=["new-implementation", "new-evaluator"]):
             self.assertFalse(any(verify_code_freeze(Path("/not-read"), metadata).values()))

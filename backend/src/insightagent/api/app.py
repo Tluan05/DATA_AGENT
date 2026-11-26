@@ -7,13 +7,13 @@ from fastapi.responses import JSONResponse
 
 from insightagent.bootstrap import create_services, model_factory_from_settings
 from insightagent.core.settings import llm_settings_from_env
-from insightagent.domain.models import LiveError
+from insightagent.domain.models import AppError
 from insightagent.mcp.client import connect
 from insightagent.services.runs import RunService
 from insightagent.api.routes import conversations, health, results, sources
 
 
-async def live_error(request: Request, exc: LiveError) -> JSONResponse:
+async def app_error(request: Request, exc: AppError) -> JSONResponse:
     """Giữ mã/status công khai; không đưa raw lỗi driver hoặc cấu hình kết nối ra HTTP."""
     status = 404 if exc.code.endswith("NOT_FOUND") else 409 if exc.code in {"SOURCE_BUSY", "RUN_BUSY", "SCHEMA_CHANGED"} else 422
     return JSONResponse(status_code=status, content={"detail": str(exc), "code": exc.code})
@@ -54,7 +54,7 @@ def create_app(data_root: Path | None = None, database_url: str | None = None, *
     app.state.run_service = runs
     app.state.evidence_store = bundle.evidence
     app.state.services = bundle
-    app.add_exception_handler(LiveError, live_error)
+    app.add_exception_handler(AppError, app_error)
     for router in (sources.router, conversations.router, health.router, results.router):
         app.include_router(router)
     return app

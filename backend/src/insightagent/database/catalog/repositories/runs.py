@@ -3,7 +3,7 @@ import json
 from uuid import uuid4
 from sqlalchemy import JSON, cast, select, type_coerce, update
 from insightagent.core.clock import now_utc
-from insightagent.database.catalog.schema import conversations, analysis_runs, messages, tool_calls
+from insightagent.database.catalog.tables import conversations, analysis_runs, messages, tool_calls
 
 
 class RunRepository:

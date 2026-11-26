@@ -1,9 +1,9 @@
 """Validation/checksum evidence thuần; không mở file hoặc sửa artifact."""
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from insightagent.core.json import canonical_json, canonical_sha256
-from insightagent.domain.results import LiveResult
-from insightagent.domain.errors import LiveError
+from insightagent.core.canonical_json import canonical_json, canonical_sha256
+from insightagent.domain.results import QueryResult
+from insightagent.domain.errors import AppError
 
 
 class _CsvEvidence(BaseModel):
@@ -32,12 +32,12 @@ def validate_evidence(result: object, identifier: str) -> dict:
             checksum = result.get("artifact_sha256")
             content = {key: value for key, value in result.items() if key != "artifact_sha256"}
             if canonical_sha256(content) != checksum:
-                raise LiveError("RESULT_CHANGED", "Artifact kết quả đã thay đổi")
-            validated = LiveResult.model_validate(result, strict=True)
+                raise AppError("RESULT_CHANGED", "Artifact kết quả đã thay đổi")
+            validated = QueryResult.model_validate(result, strict=True)
             if len(validated.columns) != len(validated.column_types):
                 raise ValueError("invalid column types")
         elif "evidence_kind" not in result:
-            # Chỉ schema file đã biết mới được đọc theo đường legacy; mọi trường live bị cấm.
+            # Chỉ schema file đã biết mới được đọc theo đường legacy; mọi trường của evidence PostgreSQL bị cấm.
             validated = _CsvEvidence.model_validate(result)
             UUID(validated.dataset_id)
         else:
@@ -48,7 +48,7 @@ def validate_evidence(result: object, identifier: str) -> dict:
             raise ValueError("invalid result shape")
         canonical_json(result)  # Từ chối cả NaN/Infinity không thuộc JSON hợp lệ.
     except (ValueError, TypeError, ValidationError) as exc:
-        if isinstance(exc, LiveError):
+        if isinstance(exc, AppError):
             raise
-        raise LiveError("RESULT_INVALID", "Artifact kết quả không đúng hợp đồng evidence") from None
+        raise AppError("RESULT_INVALID", "Artifact kết quả không đúng hợp đồng evidence") from None
     return result

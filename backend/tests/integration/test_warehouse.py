@@ -13,10 +13,10 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
-from insightagent.database.config import SourceConfig
+from insightagent.database.source_config import SourceConfig
 from insightagent.database.warehouse.loader import connect, ensure_reader_role, load_dataset
 from insightagent.database.warehouse.spec import Column, DatasetSpec, DomainCheck, ForeignKey, SourceFile, TableSpec
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.evidence.store import read_evidence
 from insightagent.services.source_registry import load_sources
 from tests.helpers.services import service_bundle, source_service
@@ -93,7 +93,7 @@ class WarehouseLoaderIntegrationTests(unittest.TestCase):
                               [("O1", "C1", "delivered", "2018-01-02 10:00:00", "10.50"),
                                ("O2", "C2", "canceled", "2018-01-03 11:00:00", "")])
         # Ô tiền trống ở cột NOT NULL: lỗi chất lượng, không công bố, không loại dòng âm thầm.
-        with self.assertRaisesRegex(LiveError, "LOAD_QUALITY"):
+        with self.assertRaisesRegex(AppError, "LOAD_QUALITY"):
             self.load(first, self.folder / "v1")
         valid = write_dataset(self.folder / "v2", customers,
                               [("O1", "C1", "delivered", "2018-01-02 10:00:00", "10.50"),
@@ -113,10 +113,10 @@ class WarehouseLoaderIntegrationTests(unittest.TestCase):
                 connection.rollback()
         # Bản mới có đơn mồ côi và kiểu sai: không công bố, bản đang dùng giữ nguyên.
         orphan = write_dataset(self.folder / "v3", customers, [("O9", "C9", "delivered", "2018-02-01 09:00:00", "5.00")])
-        with self.assertRaisesRegex(LiveError, "LOAD_QUALITY"):
+        with self.assertRaisesRegex(AppError, "LOAD_QUALITY"):
             self.load(orphan, self.folder / "v3")
         broken = write_dataset(self.folder / "v4", customers, [("O9", "C1", "delivered", "not-a-time", "5.00")])
-        with self.assertRaisesRegex(LiveError, "LOAD_CAST"):
+        with self.assertRaisesRegex(AppError, "LOAD_CAST"):
             self.load(broken, self.folder / "v4")
         with self.reader() as connection:
             self.assertEqual(connection.execute("SELECT count(*) FROM tiny.orders").fetchone()[0], 2)
@@ -150,7 +150,7 @@ class WarehouseLoaderIntegrationTests(unittest.TestCase):
                 # Nguồn khai báo lineage nhưng chưa có lần nạp công bố: từ chối, không ghi evidence thiếu nguồn gốc.
                 with self.admin(self.database) as connection:
                     connection.execute("UPDATE meta.load_batches SET status = 'failed'")
-                with self.assertRaisesRegex(LiveError, "SOURCE_LINEAGE"):
+                with self.assertRaisesRegex(AppError, "SOURCE_LINEAGE"):
                     service.execute(source_id, "SELECT COUNT(*) AS value FROM tiny.orders o", context.schema_revision,
                                     [table.name for table in context.tables], metric="row_count")
             finally:

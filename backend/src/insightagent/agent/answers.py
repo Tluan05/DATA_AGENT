@@ -1,5 +1,5 @@
 """Kiểm liên kết evidence và render bằng chính giá trị đã lưu, không gọi LLM."""
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.domain.semantics import SemanticContract
 
 # Tiêu đề của metric chung; metric KPI lấy tiêu đề từ hợp đồng ngữ nghĩa của nguồn.
@@ -9,7 +9,7 @@ GENERIC_TITLES = {"inspect": "Kết quả truy vấn", "row_count": "Số dòng 
 def validate_evidence_binding(result: dict, source_id: str, run_id: str, context: dict, decision: dict) -> None:
     """Giữ nguyên binding SQL/run/schema/semantic trước khi công bố câu trả lời."""
     if result["source_id"] != source_id or result["schema_revision"] != context["schema_revision"] or not result.get("result_id") or result.get("run_id") != run_id or result.get("sql") != decision["sql"] or result.get("semantic_version") != context["semantic_version"]:
-        raise LiveError("INVALID_EVIDENCE", "Kết quả sai nguồn/revision")
+        raise AppError("INVALID_EVIDENCE", "Kết quả sai nguồn/revision")
 
 
 def render_result_answer(result: dict, metric: str, intent: dict, contract: SemanticContract) -> str:

@@ -1,4 +1,4 @@
-"""DTO evidence live; giữ riêng semantics provenance của từng loại nguồn."""
+"""DTO evidence của truy vấn PostgreSQL; giữ riêng semantics provenance của từng loại nguồn."""
 from typing import Any, Literal
 from pydantic import Field
 from insightagent.domain.base import StrictModel
@@ -16,7 +16,7 @@ class WarehouseLineage(StrictModel):
 
 
 # Evidence lưu kết quả tại thời điểm truy vấn; dữ liệu nguồn thay đổi không cập nhật artifact cũ.
-class LiveResult(StrictModel):
+class QueryResult(StrictModel):
     evidence_kind: Literal["postgresql_live"] = "postgresql_live"
     result_id: str
     source_id: str

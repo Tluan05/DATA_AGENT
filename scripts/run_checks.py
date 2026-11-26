@@ -236,7 +236,7 @@ def execute(args: argparse.Namespace, run: CheckRun) -> None:
                     return
                 run.command("contracts", [py, "scripts/checks/unittest_report.py", "contracts"])
                 run.command("dependencies", [py, "-m", "pip", "check"])
-                run.command("wheel", [py, "scripts/check_backend_distribution.py"], timeout=240)
+                run.command("wheel", [py, "scripts/check_wheel.py"], timeout=240)
                 run.command("frontend-build", ["npm", "run", "build"], cwd=ROOT / "frontend")
             if not run.command("docker-preflight", ["docker", "info", "--format", "{{.ServerVersion}}"], environment=True):
                 return
@@ -252,12 +252,12 @@ def execute(args: argparse.Namespace, run: CheckRun) -> None:
                 env["INSIGHTAGENT_TEST_SOURCES"] = str(demos[0] / "sources.json")
                 run.command("postgres", [py, "scripts/checks/unittest_report.py", "integration"], env=env)
             elif args.profile in {"model-smoke", "browser"}:
-                run.command(args.profile, [py, "scripts/checks/live_smoke.py", "--sources", str(demos[0] / "sources.json"),
-                    "--output", str(run.output / "evidence/live"), "--demo", str(demos[0]),
+                run.command(args.profile, [py, "scripts/checks/model_smoke.py", "--sources", str(demos[0] / "sources.json"),
+                    "--output", str(run.output / "evidence/smoke"), "--demo", str(demos[0]),
                     *(["--browser"] if args.profile == "browser" else []),
                     *(["--llm-model", args.llm_model] if getattr(args, "llm_model", None) else [])], timeout=1500)
             else:
-                command = [py, "evaluation/run_live_benchmark.py", "--report-events", "--output", str(run.output / "evidence/benchmark"),
+                command = [py, "evaluation/run_benchmark.py", "--report-events", "--output", str(run.output / "evidence/benchmark"),
                     "--split", args.split, "--mode", args.mode, "--suite", args.suite]
                 if getattr(args, "llm_model", None):
                     command += ["--llm-model", args.llm_model]

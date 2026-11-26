@@ -1,11 +1,11 @@
-"""Danh mục/context/query nguồn live, dùng trực tiếp service chung với MCP."""
+"""Danh mục/context/query nguồn PostgreSQL, dùng trực tiếp service chung với MCP."""
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
 from insightagent.api.dependencies import get_source_service
-from insightagent.api.schemas import ContextRequest, LiveQueryRequest
-from insightagent.services.source_queries import SourceService
+from insightagent.api.schemas import ContextRequest, QueryRequest
+from insightagent.services.sources import SourceService
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ def source_context(source_id: UUID, request: ContextRequest,
 
 
 @router.post("/sources/{source_id}/query")
-def source_query(source_id: UUID, request: LiveQueryRequest,
+def source_query(source_id: UUID, request: QueryRequest,
                  sources: SourceService = Depends(get_source_service)):
     """SQL kiểm chứng thủ công vẫn qua policy/evidence; không gọi model."""
     return sources.execute(str(source_id), request.sql, request.schema_revision, request.tables,

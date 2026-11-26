@@ -5,7 +5,8 @@ ngữ nghĩa của nguồn (`SourceContext.semantics`), không gắn cứng tên
 """
 from sqlglot import exp, parse
 from sqlglot.errors import ParseError
-from insightagent.domain.models import LiveError, SourceContext
+from insightagent.domain.limits import MAX_QUERY_TABLES, MAX_SQL_CHARS
+from insightagent.domain.models import AppError, SourceContext
 from insightagent.domain.semantics import GENERIC_METRICS, UNMAPPED, SemanticContract, contract_from
 
 # Giới hạn hàm bằng allowlist và chặn các cấu trúc SQL ngoài phạm vi MVP.
@@ -39,7 +40,7 @@ def _conjuncts(node) -> list:
     return [node]
 
 
-def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect") -> str:
+def validate_sql(sql: str, context: SourceContext, metric: str = "inspect") -> str:
     """Chỉ SELECT, JOIN đẳng thức đúng FK và guard KPI theo hợp đồng ngữ nghĩa của nguồn.
 
     Metric KPI chỉ dùng được khi hợp đồng bật KPI (đã phê duyệt, hoặc nguồn giả lập để kiểm chứng).
@@ -47,10 +48,10 @@ def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect")
     không biết cột nào là tiền/số lượng đã duyệt, nên mọi SUM/AVG đều bị chặn với `METRIC_UNMAPPED`.
     """
     def reject(message: str, code: str = "QUERY_REJECTED") -> None:
-        raise LiveError(code, message)
+        raise AppError(code, message)
 
-    if not sql.strip() or len(sql) > 4000:
-        reject("SQL rỗng hoặc dài quá 4000 ký tự")
+    if not sql.strip() or len(sql) > MAX_SQL_CHARS:
+        reject(f"SQL rỗng hoặc dài quá {MAX_SQL_CHARS} ký tự")
     try:
         statements = parse(sql, read="postgres")
     except (ParseError, RecursionError):
@@ -71,8 +72,8 @@ def validate_live_sql(sql: str, context: SourceContext, metric: str = "inspect")
     # Resolve bảng/alias trước cột để không chấp nhận quan hệ ngoài context đã chọn.
     table_info = {table.name: table for table in context.tables}
     tables = list(tree.find_all(exp.Table))
-    if not 1 <= len(tables) <= 4:
-        reject("Cần từ một đến bốn bảng")
+    if not 1 <= len(tables) <= MAX_QUERY_TABLES:
+        reject(f"Cần từ một đến {MAX_QUERY_TABLES} bảng")
     aliases: dict[str, str] = {}
     for table in tables:
         qualified = f"{table.db}.{table.name}"

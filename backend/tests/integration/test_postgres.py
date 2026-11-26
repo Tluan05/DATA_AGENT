@@ -9,12 +9,12 @@ from uuid import uuid4
 import psycopg
 from tests.helpers.services import service_bundle
 from insightagent.database.postgres.demo import apply_batch, apply_sample_batch_100
-from insightagent.database.postgres.adapter import read_connection
-from insightagent.domain.models import LiveError
+from insightagent.database.postgres.connection import read_connection
+from insightagent.domain.models import AppError
 from tests.helpers.services import source_service as SourceService
 from insightagent.services.source_registry import load_sources
 from insightagent.evidence.store import read_evidence
-from insightagent.services.source_queries import source_lock
+from insightagent.services.sources import source_lock
 from insightagent.mcp.client import connect
 
 REVENUE_SQL = "SELECT SUM(l.net_amount) AS value FROM retail.order_lines l JOIN retail.orders o ON l.order_id=o.id WHERE o.eligible=TRUE AND l.currency='GBP'"
@@ -58,7 +58,7 @@ class PostgresIntegrationTests(unittest.TestCase):
         result = self.query(metric="revenue")
         self.assertEqual(result.rows[0]["value"], "330.00")
         self.assertEqual(read_evidence(self.root, result.result_id)["artifact_sha256"], result.artifact_sha256)
-        with self.assertRaises(LiveError):
+        with self.assertRaises(AppError):
             with read_connection(self.config) as connection:
                 connection.execute("DELETE FROM retail.orders")
         with read_connection(self.config) as connection:
@@ -68,21 +68,21 @@ class PostgresIntegrationTests(unittest.TestCase):
     def test_limits_busy_and_tampered_evidence(self):
         result = self.query("SELECT id FROM retail.order_lines", row_limit=1)
         self.assertTrue(result.truncated)
-        with source_lock(self.root, self.source_id), self.assertRaisesRegex(LiveError, "SOURCE_BUSY"):
+        with source_lock(self.root, self.source_id), self.assertRaisesRegex(AppError, "SOURCE_BUSY"):
             self.query()
         context = self.service.context(self.source_id)
-        with self.assertRaisesRegex(LiveError, "SCHEMA_CHANGED"):
+        with self.assertRaisesRegex(AppError, "SCHEMA_CHANGED"):
             self.service.execute(self.source_id, REVENUE_SQL, "b"*64, [t.name for t in context.tables])
         result_file = self.root / "results" / (result.result_id + ".json")
         body = json.loads(result_file.read_text()); body["rows"][0]["id"] = "changed"
         result_file.write_text(json.dumps(body))
-        with self.assertRaisesRegex(LiveError, "RESULT_CHANGED"):
+        with self.assertRaisesRegex(AppError, "RESULT_CHANGED"):
             read_evidence(self.root, result.result_id)
         limited = SourceService(self.root, self.bundle.catalog, [self.config], byte_limit=32)
-        with self.assertRaisesRegex(LiveError, "RESULT_TOO_LARGE"):
+        with self.assertRaisesRegex(AppError, "RESULT_TOO_LARGE"):
             limited.execute(self.source_id, "SELECT id, name FROM retail.products", context.schema_revision, [t.name for t in context.tables])
 
-    def test_live_change_rollback_and_batch_idempotency(self):
+    def test_source_change_rollback_and_batch_idempotency(self):
         old = self.query(metric="revenue")
         with self.admin() as connection:
             connection.execute("UPDATE retail.order_lines SET net_amount=net_amount+1 WHERE id='L01'")
@@ -125,7 +125,7 @@ class PostgresIntegrationTests(unittest.TestCase):
 
     def test_real_server_timeout_and_schema_change(self):
         # pg_sleep chỉ trong probe hạ tầng đáng tin; policy Agent vẫn chặn hàm này.
-        with self.assertRaisesRegex(LiveError, "QUERY_TIMEOUT"):
+        with self.assertRaisesRegex(AppError, "QUERY_TIMEOUT"):
             with read_connection(self.config, timeout_ms=20) as connection:
                 connection.execute("SELECT pg_sleep(0.2)")
         with self.admin() as connection:
@@ -136,14 +136,14 @@ class PostgresIntegrationTests(unittest.TestCase):
         try:
             with self.admin() as connection:
                 connection.execute("ALTER TABLE retail.products ADD COLUMN test_extra text")
-            with self.assertRaisesRegex(LiveError, "SCHEMA_CHANGED"):
+            with self.assertRaisesRegex(AppError, "SCHEMA_CHANGED"):
                 self.service.execute(self.source_id, REVENUE_SQL, context.schema_revision, [t.name for t in context.tables])
         finally:
             # Đưa schema demo về trạng thái trước probe kể cả khi assertion thất bại.
             with self.admin() as connection:
                 connection.execute("ALTER TABLE retail.products DROP COLUMN test_extra")
 
-    def test_mcp_live_tools_and_evidence(self):
+    def test_mcp_source_tools_and_evidence(self):
         async def scenario():
             async with connect(self.root, sources_config=self.config_path) as client:
                 self.assertEqual(set(client.tools), {"list_source_tables", "get_source_context", "execute_source_sql"})

@@ -108,14 +108,14 @@ class ContractDrivenBehaviourTests(unittest.TestCase):
         self.assertIn('"t0"."borrowed_at" >= \'2026-01-01\'', sql)
 
     def test_unapproved_mapped_contract_keeps_kpi_locked(self):
-        from insightagent.database.postgres.policy import validate_live_sql
-        from insightagent.domain.errors import LiveError
+        from insightagent.database.postgres.policy import validate_sql
+        from insightagent.domain.errors import AppError
         context = self.library_context(status="MAPPED", business_approved=False)
         sql = "SELECT SUM(l.fee) AS value FROM lib.loans l WHERE l.valid = TRUE"
         for metric in ("loan_fee", "inspect"):
-            with self.subTest(metric=metric), self.assertRaisesRegex(LiveError, "METRIC_UNMAPPED"):
-                validate_live_sql(sql, context, metric)
-        validate_live_sql("SELECT COUNT(*) AS value FROM lib.loans l", context, "row_count")
+            with self.subTest(metric=metric), self.assertRaisesRegex(AppError, "METRIC_UNMAPPED"):
+                validate_sql(sql, context, metric)
+        validate_sql("SELECT COUNT(*) AS value FROM lib.loans l", context, "row_count")
 
     def test_registry_pins_packaged_contract_by_version(self):
         """sources.json cũ (semantics dạng mô tả) vẫn nhận đúng hợp đồng đóng gói theo semantic_version."""
@@ -128,7 +128,7 @@ class ContractDrivenBehaviourTests(unittest.TestCase):
                   "semantic_version": "retail-demo-v1", "semantics": {"status": "SYNTHETIC_ONLY", "metrics": {"revenue": "SUM"}}}
         unmapped = {**legacy, "source_id": "11111111-2222-3333-4444-555555555555", "semantic_version": "unmapped",
                     "semantics": {"status": "UNMAPPED", "business_approved": False}}
-        from insightagent.domain.errors import LiveError
+        from insightagent.domain.errors import AppError
         from insightagent.semantic import contract_sha256
         with TemporaryDirectory() as directory:
             path = Path(directory) / "sources.json"
@@ -142,7 +142,7 @@ class ContractDrivenBehaviourTests(unittest.TestCase):
             self.assertEqual(load_sources(path)[0].semantics, load_contract("retail-demo-v1"))
             for bad in ({**legacy, "semantic_sha256": "0" * 64}, {**unmapped, "semantic_sha256": "0" * 64}):
                 path.write_text(json.dumps([bad]), encoding="utf-8")
-                with self.subTest(bad=bad["semantic_version"]), self.assertRaisesRegex(LiveError, "SOURCE_CONFIG"):
+                with self.subTest(bad=bad["semantic_version"]), self.assertRaisesRegex(AppError, "SOURCE_CONFIG"):
                     load_sources(path)
 
 
@@ -152,8 +152,8 @@ class SchemaPinTests(unittest.TestCase):
     def test_groups_filters_and_distinct_are_pinned(self):
         from insightagent.agent.planning import QueryPlanDraft
         from insightagent.agent.planning.grammar import expected_count_distinct, filter_columns, requested_groups
-        from insightagent.agent.planning.schema import prepare_request
-        from tests.helpers.live import context
+        from insightagent.agent.planning.output_schema import prepare_request
+        from tests.helpers.contexts import context
         source = context()
         question = "Doanh thu GBP tháng 1/2026 theo khu vực"
         groups = requested_groups(question, "retail.order_lines", source)

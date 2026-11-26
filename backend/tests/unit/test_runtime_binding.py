@@ -9,7 +9,7 @@ from insightagent.core.paths import workspace_root
 from insightagent.database.catalog.connection import resolve_catalog_url
 from insightagent.evidence.store import EvidenceStore
 from insightagent.mcp.client import connect
-from insightagent.services.source_queries import SourceService
+from insightagent.services.sources import SourceService
 
 
 class RuntimeBindingTests(unittest.IsolatedAsyncioTestCase):

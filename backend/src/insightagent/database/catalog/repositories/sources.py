@@ -1,7 +1,7 @@
 """Repository metadata công khai của nguồn; không lưu credentials."""
 import json
 from sqlalchemy import select, update
-from insightagent.database.catalog.schema import live_sources
+from insightagent.database.catalog.tables import live_sources
 
 
 class SourceRepository:

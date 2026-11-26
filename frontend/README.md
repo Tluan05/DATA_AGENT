@@ -2,18 +2,18 @@
 
 Giao diện React + TypeScript cho một luồng duy nhất: chọn nguồn database đã đăng ký phía server
 (warehouse Olist hoặc nguồn demo), hỏi Agent bằng tiếng Việt, xem dữ liệu bảng và evidence. Luồng
-upload CSV đã gỡ (25/11/2026). Chưa có chart hoặc xác thực nhiều người dùng. Xem
-[hướng dẫn nguồn live](../docs/engineering/live-database.md) và [warehouse](../docs/engineering/warehouse.md).
+upload CSV đã gỡ (25/11/2026). Chưa có chart hoặc xác thực nhiều người dùng. Cách chạy backend và nạp
+warehouse: xem [README gốc](../README.md).
 
 ## Chạy local
 
 Cài Node.js và npm. Dependency khóa trong `package-lock.json`; build đã kiểm tra trên Node 18.19.1 của
 máy dự án. Vite 6 được chọn để tương thích môi trường này.
 
-Tại gốc repository, chạy backend với cấu hình nguồn (xem [warehouse](../docs/engineering/warehouse.md#đăng-ký-nguồn-olist-cho-agent)):
+Tại gốc repository, chạy backend với cấu hình nguồn (tạo bằng `backend/scripts/make_olist_sources.py`):
 
 ```bash
-.venv/bin/python backend/scripts/run_live_api.py --sources var/sources/live.json --data-root var/live-olist --port 8000
+.venv/bin/python backend/scripts/run_api.py --sources var/sources/live.json --data-root var/live-olist --port 8000
 ```
 
 Trong terminal thứ hai:
@@ -53,7 +53,7 @@ vấn đang chạy trên backend.
 ```text
 src/
 ├── App.tsx                       # Gắn trang Database
-├── features/live/                # Chọn nguồn, chat, trạng thái run, xem bảng/schema và evidence
+├── features/database/                # Chọn nguồn, chat, trạng thái run, xem bảng/schema và evidence
 │   └── types.ts                 # Hợp đồng evidence chung cho chat và lần đọc bảng
 ├── components/                   # Bảng dữ liệu và thông báo lỗi dùng chung
 ├── lib/http.ts                   # Fetch và chuẩn hóa lỗi FastAPI

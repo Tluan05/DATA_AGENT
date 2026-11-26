@@ -2,8 +2,8 @@
 import json
 import re
 from pathlib import Path
-from insightagent.database.config import SourceConfig
-from insightagent.domain.errors import LiveError
+from insightagent.database.source_config import SourceConfig
+from insightagent.domain.errors import AppError
 from insightagent.semantic import available_versions, contract_sha256, load_contract
 
 
@@ -29,7 +29,19 @@ def load_sources(path: Path | None) -> list[SourceConfig]:
     if path is None:
         return []
     try:
-        configs = [resolve_semantics(SourceConfig.model_validate(item)) for item in json.loads(path.read_text(encoding="utf-8"))]
+        items = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        raise AppError("SOURCE_CONFIG", "Cấu hình nguồn không hợp lệ; kiểm tra file phía server") from None
+    return parse_sources(items)
+
+
+def parse_sources(items: list) -> list[SourceConfig]:
+    """Kiểm danh sách cấu hình nguồn đã đọc (dùng chung cho file và cho script tạo cấu hình trước khi ghi).
+
+    Lỗi chỉ trả mã chung, không lộ nội dung cấu hình hoặc thông tin kết nối.
+    """
+    try:
+        configs = [resolve_semantics(SourceConfig.model_validate(item)) for item in items]
         if len({item.source_id for item in configs}) != len(configs):
             raise ValueError("duplicate source")
         for config in configs:
@@ -38,7 +50,7 @@ def load_sources(path: Path | None) -> list[SourceConfig]:
         return configs
     # Thông báo chung tránh lộ nội dung cấu hình hoặc lỗi chứa thông tin kết nối.
     except Exception:
-        raise LiveError("SOURCE_CONFIG", "Cấu hình nguồn không hợp lệ; kiểm tra file phía server") from None
+        raise AppError("SOURCE_CONFIG", "Cấu hình nguồn không hợp lệ; kiểm tra file phía server") from None
 
 
 
@@ -57,5 +69,5 @@ class SourceRegistry:
 
     def config(self, source_id: str) -> SourceConfig:
         if source_id not in self.configs:
-            raise LiveError("SOURCE_NOT_FOUND", "Nguồn không tồn tại hoặc không được phép")
+            raise AppError("SOURCE_NOT_FOUND", "Nguồn không tồn tại hoặc không được phép")
         return self.configs[source_id]

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from insightagent.database.warehouse.loader import connect, ensure_reader_role, load_dataset
 from insightagent.database.warehouse.olist import DATASETS
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.reader_password_file:
                 ensure_reader_role(connection, args.reader_role, args.reader_password_file)
             report = load_dataset(connection, DATASETS[args.dataset], args.source, reader_role=args.reader_role)
-    except LiveError as exc:
+    except AppError as exc:
         print(json.dumps({"status": "failed", "code": exc.code, "message": exc.message}, ensure_ascii=False))
         return 1
     print(json.dumps(report, ensure_ascii=False, indent=2))

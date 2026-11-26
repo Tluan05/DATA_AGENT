@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
-from insightagent.core.json import canonical_json
-from insightagent.domain.models import LiveError
+from insightagent.core.canonical_json import canonical_json
+from insightagent.domain.models import AppError
 from insightagent.evidence.store import _publish_context, read_evidence
 
 
@@ -23,7 +23,7 @@ class EvidenceTests(unittest.TestCase):
                 "source_sha256": "a" * 64, "sql": "SELECT id FROM records", "columns": ["id"],
                 "rows": [{"id": "001"}], "truncated": False, "row_limit": 100, "created_at": "2026-11-05T00:00:00Z"}
 
-    def live_result(self) -> dict:
+    def evidence_body(self) -> dict:
         """Hash canonical của artifact tạm; không đại diện checksum toàn DB."""
         result = {"evidence_kind": "postgresql_live", "result_id": str(uuid4()), "source_id": str(uuid4()),
                   "run_id": None, "schema_revision": "b" * 64, "semantic_version": "retail-demo-v1",
@@ -53,21 +53,21 @@ class EvidenceTests(unittest.TestCase):
             result["analytics_sha256"] = "c" * 64
             self.assertEqual(self.read_result(root, result, result["result_id"]), result)
 
-    def test_live_hash_and_kind_cannot_be_bypassed(self):
+    def test_result_hash_and_kind_cannot_be_bypassed(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            result = self.live_result()
+            result = self.evidence_body()
             self.assertEqual(self.read_result(root, result, result["result_id"]), result)
             result["rows"][0]["id"] = "tampered"
-            with self.assertRaisesRegex(LiveError, "RESULT_CHANGED"):
+            with self.assertRaisesRegex(AppError, "RESULT_CHANGED"):
                 self.read_result(root, result, result["result_id"])
             for kind in (None, "postgres_live", "csv"):
-                damaged = self.live_result()
+                damaged = self.evidence_body()
                 if kind is None:
                     damaged.pop("evidence_kind")
                 else:
                     damaged["evidence_kind"] = kind
-                with self.subTest(kind=kind), self.assertRaisesRegex(LiveError, "RESULT_INVALID"):
+                with self.subTest(kind=kind), self.assertRaisesRegex(AppError, "RESULT_INVALID"):
                     self.read_result(root, damaged, damaged["result_id"])
 
     def test_invalid_shape_identity_and_hybrid_artifacts_are_rejected(self):
@@ -78,22 +78,22 @@ class EvidenceTests(unittest.TestCase):
                          {**result, "dataset_version": "1"}, {**result, "rows": [{"wrong": "001"}]},
                          {**result, "row_limit": 0}, {**result, "columns": ["id", "id"]}]
             for payload in malformed:
-                with self.subTest(payload=payload), self.assertRaisesRegex(LiveError, "RESULT_INVALID"):
+                with self.subTest(payload=payload), self.assertRaisesRegex(AppError, "RESULT_INVALID"):
                     self.read_result(root, payload, result["result_id"])
-            with self.assertRaisesRegex(LiveError, "RESULT_INVALID"):
+            with self.assertRaisesRegex(AppError, "RESULT_INVALID"):
                 self.read_result(root, result, str(uuid4()))
 
-    def test_live_payload_budget_includes_checksum_envelope(self):
+    def test_result_payload_budget_includes_checksum_envelope(self):
         """Checksum thêm bytes vào response, không được vượt cap sau bước kiểm size."""
         from tests.helpers.services import service_bundle
-        from tests.helpers.live import SOURCE_ID
-        from insightagent.database.config import SourceConfig
+        from tests.helpers.contexts import SOURCE_ID
+        from insightagent.database.source_config import SourceConfig
         from tests.helpers.services import source_service as SourceService
-        from tests.helpers.live import context
+        from tests.helpers.contexts import context
         with TemporaryDirectory() as directory:
             root = Path(directory)
             bundle = service_bundle(root)
-            body = self.live_result()
+            body = self.evidence_body()
             body.update(source_id=SOURCE_ID, duration_ms=0.0)
             body.pop("artifact_sha256")
             # Chỉ thừa một byte trước khi thêm checksum; response đầy đủ chắc chắn quá cap.
@@ -106,18 +106,18 @@ class EvidenceTests(unittest.TestCase):
             worker.communicate.return_value = (json.dumps({"data": data}), "")
             with patch.object(service.schema, "context", return_value=context()), \
                  patch("insightagent.database.worker_process.subprocess.Popen") as launch, \
-                 patch("insightagent.services.source_queries.now_utc", return_value=body["created_at"]), \
-                 patch("insightagent.services.source_queries.uuid4", return_value=UUID(body["result_id"])), \
-                 patch("insightagent.services.source_queries.time.monotonic", return_value=0.0):
+                 patch("insightagent.services.sources.now_utc", return_value=body["created_at"]), \
+                 patch("insightagent.services.sources.uuid4", return_value=UUID(body["result_id"])), \
+                 patch("insightagent.services.sources.time.monotonic", return_value=0.0):
                 launch.return_value.__enter__.return_value = worker
-                with self.assertRaisesRegex(LiveError, "RESULT_TOO_LARGE"):
+                with self.assertRaisesRegex(AppError, "RESULT_TOO_LARGE"):
                     service.execute(SOURCE_ID, body["sql"], "a"*64, ["retail.products"])
             self.assertFalse((root / "results").exists())
             bundle.close()
 
 
-    def test_live_evidence_is_utf8_regardless_of_locale(self):
-        # Code review #8: evidence live từng ghi theo locale; locale ASCII làm "Khách A" lỗi khi ghi.
+    def test_result_evidence_is_utf8_regardless_of_locale(self):
+        # Code review #8: evidence PostgreSQL từng ghi theo locale; locale ASCII làm "Khách A" lỗi khi ghi.
         script = """
 import sys, tempfile
 from pathlib import Path
@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory() as directory:
                "started_at": "2026-11-05T00:00:00Z", "created_at": "2026-11-05T00:00:00Z", "duration_ms": 1.0,
                "columns": ["name"], "column_types": ["25"], "rows": [{"name": "Kh\\u00e1ch A"}], "truncated": False,
                "row_limit": 100, "upstream_updated_at": None}
-    result = store.write_live(content, 2 * 1024 * 1024)
+    result = store.write_result(content, 2 * 1024 * 1024)
     raw = (Path(directory) / "results" / f"{result.result_id}.json").read_bytes()
     assert "Kh\\u00e1ch A".encode("utf-8") in raw, raw
     assert store.read(result.result_id)["rows"] == [{"name": "Kh\\u00e1ch A"}]
@@ -154,7 +154,7 @@ class ContextPublicationTests(unittest.TestCase):
             target = root / f"{revision}.json"
             self.assertEqual(target.read_text(), serialized)
             self.assertEqual(list(root.glob("*.tmp")), [])
-            with self.assertRaisesRegex(LiveError, "CONTEXT_CHANGED"):
+            with self.assertRaisesRegex(AppError, "CONTEXT_CHANGED"):
                 _publish_context(root, revision, "changed")
             self.assertEqual(target.read_text(), serialized)
 
@@ -167,7 +167,7 @@ class ContextPublicationTests(unittest.TestCase):
             original = (root / f"{revision}.json").read_bytes()
             _publish_context(root, revision, json.dumps({"semantics": {"timezone": "UTC", "status": "SYNTHETIC_ONLY"}}))
             self.assertEqual((root / f"{revision}.json").read_bytes(), original)
-            with self.assertRaisesRegex(LiveError, "CONTEXT_CHANGED"):
+            with self.assertRaisesRegex(AppError, "CONTEXT_CHANGED"):
                 _publish_context(root, revision, json.dumps({"semantics": {"timezone": "UTC", "status": "OTHER"}}))
 
     def test_reader_only_sees_target_after_full_temporary_write(self):

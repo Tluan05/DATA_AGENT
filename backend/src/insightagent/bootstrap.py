@@ -6,11 +6,11 @@ from sqlalchemy.engine import URL
 from insightagent.core.settings import LLMSettings, load_dotenv, data_dir_from_env, database_url_from_env
 from insightagent.database.catalog import Catalog
 from insightagent.database.catalog.repositories.runs import RunRepository
-from insightagent.database.config import SourceConfig
+from insightagent.database.source_config import SourceConfig
 from insightagent.evidence.store import EvidenceStore
 from insightagent.agent.providers.ollama import DEFAULT_BASE_URL, OllamaModel
-from insightagent.domain.errors import LiveError
-from insightagent.services.source_queries import SourceService
+from insightagent.domain.errors import AppError
+from insightagent.services.sources import SourceService
 from insightagent.services.source_registry import load_sources
 
 
@@ -84,5 +84,5 @@ def model_factory_from_settings(settings: LLMSettings, *, seed: int | None = Non
         try:
             return OllamaModel(settings.base_url or DEFAULT_BASE_URL, settings.model, seed=seed)
         except ValueError:
-            raise LiveError("LLM_CONFIG", "INSIGHTAGENT_OLLAMA_URL phải là HTTP tới máy local") from None
+            raise AppError("LLM_CONFIG", "INSIGHTAGENT_OLLAMA_URL phải là HTTP tới máy local") from None
     return create

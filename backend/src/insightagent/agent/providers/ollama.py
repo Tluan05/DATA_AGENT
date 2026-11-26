@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import httpx
 from jsonschema import ValidationError, validate
 
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.agent.ports import ModelOutput, ModelRequest
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
@@ -74,7 +74,7 @@ class OllamaModel:
         schema = grammar_schema(request.schema)
         system = request.system + "\nJSON schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         if len((system + content).encode()) > MAX_REQUEST_BYTES:
-            raise LiveError("CONTEXT_TOO_LARGE", "Context vượt ngân sách model local; cần câu hỏi/schema gọn hơn")
+            raise AppError("CONTEXT_TOO_LARGE", "Context vượt ngân sách model local; cần câu hỏi/schema gọn hơn")
         body = {"model": self.model, "stream": False, "format": schema, "keep_alive": "10m",
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
                 "options": dict(GENERATION_OPTIONS)}
@@ -88,15 +88,15 @@ class OllamaModel:
             async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, trust_env=False) as client:
                 response = await client.post(self.base_url + "/api/chat", json=body)
         except httpx.HTTPError:
-            raise LiveError("LLM_UNAVAILABLE", "Không kết nối được Ollama local; kiểm tra `ollama serve`") from None
+            raise AppError("LLM_UNAVAILABLE", "Không kết nối được Ollama local; kiểm tra `ollama serve`") from None
         if response.status_code == 404:
-            raise LiveError("LLM_CONFIG", f"Ollama chưa có model {self.model}; chạy `ollama pull {self.model}`")
+            raise AppError("LLM_CONFIG", f"Ollama chưa có model {self.model}; chạy `ollama pull {self.model}`")
         if response.status_code != 200:
-            raise LiveError("LLM_UNAVAILABLE", "Ollama local không phản hồi hợp lệ")
+            raise AppError("LLM_UNAVAILABLE", "Ollama local không phản hồi hợp lệ")
         try:
             return response.json()
         except ValueError:
-            raise LiveError("LLM_INVALID_OUTPUT", "Ollama trả phản hồi không phải JSON") from None
+            raise AppError("LLM_INVALID_OUTPUT", "Ollama trả phản hồi không phải JSON") from None
 
     async def generate(self, request: ModelRequest[ModelOutput]) -> ModelOutput:
         """Một lần sinh có structured output; JSON vẫn được kiểm lại bằng Pydantic."""
@@ -104,24 +104,24 @@ class OllamaModel:
         data = await self._post(self._body(request))
         # JSON hợp lệ vẫn có thể là array/null/scalar; không để .get gây lỗi runtime ngoài hợp đồng.
         if not isinstance(data, dict):
-            raise LiveError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng hợp đồng")
+            raise AppError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng hợp đồng")
         # Chỉ lưu số đo token/thời gian; nội dung prompt không vào usage.
         self.usage.append({"model": self.model, "provider": self.provider, "prompt_tokens": data.get("prompt_eval_count"),
                            "completion_tokens": data.get("eval_count"), "load_duration": data.get("load_duration"),
                            "total_duration": data.get("total_duration") or int((time.monotonic() - started) * 1e9)})
         if data.get("done_reason") == "length":
-            raise LiveError("LLM_OUTPUT_LIMIT", "Model hết ngân sách đầu ra")
+            raise AppError("LLM_OUTPUT_LIMIT", "Model hết ngân sách đầu ra")
         message = data.get("message") if isinstance(data.get("message"), dict) else {}
         try:
             output = json.loads(message.get("content") or "")
         except ValueError:
-            raise LiveError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng hợp đồng") from None
+            raise AppError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng hợp đồng") from None
         try:
             # Giải mã đã bị ràng buộc theo schema; kiểm lại phòng runtime bỏ qua `format` (vd. bản Ollama cũ).
             validate(output, request.schema)
         except ValidationError:
-            raise LiveError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng schema đã ràng buộc") from None
+            raise AppError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng schema đã ràng buộc") from None
         try:
             return request.output_type.model_validate(output)
         except Exception:
-            raise LiveError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng hợp đồng") from None
+            raise AppError("LLM_INVALID_OUTPUT", "Model trả JSON không đúng hợp đồng") from None

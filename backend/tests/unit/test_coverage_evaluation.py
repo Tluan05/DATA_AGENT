@@ -13,10 +13,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(ROOT / "evaluation"))
 import coverage_cases
 import release_cases
-from live_cases import cases as legacy_cases
-from live_metrics import format_metrics, quality_metrics, wilson_interval
-from live_scoring import score_turn, typed_cell
-from run_live_benchmark import suite_contract
+from benchmark_cases import cases as legacy_cases
+from benchmark_metrics import format_metrics, quality_metrics, wilson_interval
+from benchmark_scoring import score_turn, typed_cell
+from run_benchmark import suite_contract
 from insightagent.database.postgres.demo import demo_rows
 
 

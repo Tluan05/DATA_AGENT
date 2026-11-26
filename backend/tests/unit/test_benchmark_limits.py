@@ -11,7 +11,7 @@ from unittest.mock import patch
 from tests.helpers.paths import ROOT
 
 sys.path.insert(0, str(ROOT / "evaluation"))
-import run_live_benchmark as benchmark
+import run_benchmark as benchmark
 
 
 class BenchmarkLimitTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class BenchmarkLimitTests(unittest.TestCase):
                 output = Path(temporary) / "report"
                 # Một config giả cũng đảm bảo không thể tới verifier nếu parser bị hồi quy.
                 completed = subprocess.run([
-                    sys.executable, str(ROOT / "evaluation/run_live_benchmark.py"),
+                    sys.executable, str(ROOT / "evaluation/run_benchmark.py"),
                     "--sources", str(Path(temporary) / "not-a-source.json"),
                     "--output", str(output), "--limit=" + value,
                 ], cwd=temporary, text=True, capture_output=True, timeout=20)

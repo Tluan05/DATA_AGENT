@@ -8,10 +8,10 @@ from datetime import date
 import re
 import unicodedata
 
-from insightagent.domain.errors import LiveError
+from insightagent.domain.errors import AppError
 from insightagent.domain.models import SourceContext
 from insightagent.domain.semantics import SemanticContract, contract_from
-from insightagent.agent.planning.models import PlanFilter
+from insightagent.agent.planning.plan import PlanFilter
 
 
 def plain(value: str) -> str:
@@ -57,15 +57,17 @@ def _guard_boolean_request(question: str) -> None:
     alternatives = unicodedata.normalize("NFC", unquoted).lower()
     alternatives = re.sub(r"^\s*hay\s+(?=(?:chi\s+)?(?:liet ke|dem|tinh|hien thi|cho biet)\b)", "", alternatives)
     if re.search(r"\b(?:hoac|or)\b", text) or re.search(r"\bhay\b", alternatives):
-        raise LiveError("PLAN_NEEDS_INPUT", "Điều kiện OR/chọn một trong nhiều giá trị chưa thuộc kế hoạch hỗ trợ; hãy tách câu hoặc xác nhận một điều kiện.")
+        raise AppError("PLAN_NEEDS_INPUT", "Điều kiện OR/chọn một trong nhiều giá trị chưa thuộc kế hoạch hỗ trợ; hãy tách câu hoặc xác nhận một điều kiện.")
     allowed = (r"\bkhong\s+(?:bi\s+)?thieu\b", r"\b(?:not|khong)\s+null\b",
                r"\bkhong\s+(?:qua|bang)\b", r"\bkhong\s+gioi han ky\b",
                r"\bkhong\s+(?:chia|phan)\s+nhom\b", r"\bkhong\s+loc\b",
                r"\bkhong\s+tinh\s+kpi\b")
     for pattern in allowed:
         text = re.sub(pattern, "", text)
-    if re.search(r"\b(?:khong|not|ngoai tru|loai tru|bo qua|exclude|except)\b", text):
-        raise LiveError("PLAN_NEEDS_INPUT", "Phủ định này chưa có grammar xác nhận; hãy dùng điều kiện cột và toán tử tường minh.")
+    # "chưa" là phủ định ("đơn chưa giao", "chưa thanh toán"); "chưa có" là yêu cầu lọc thiếu (NULL_REQUEST).
+    # Trước đây "chưa" lọt qua guard, không cụm nào nhận ra nên kế hoạch đếm cả bảng.
+    if re.search(r"\b(?:khong|not|ngoai tru|loai tru|bo qua|exclude|except)\b|\bchua\b(?!\s+co\b)", text):
+        raise AppError("PLAN_NEEDS_INPUT", "Phủ định này chưa có grammar xác nhận; hãy dùng điều kiện cột và toán tử tường minh.")
 
 
 def _unparsed_time(text: str) -> bool:
@@ -79,7 +81,7 @@ def _remaining_time(text: str, spans: list[tuple[int, int]]) -> None:
     for start, end in sorted(spans, reverse=True):
         text = text[:start] + " " * (end - start) + text[end:]
     if _unparsed_time(_without_quoted_literals(text)):
-        raise LiveError("PLAN_NEEDS_INPUT", "Yêu cầu còn vế thời gian chưa được parse; hãy xác nhận đúng một kỳ.")
+        raise AppError("PLAN_NEEDS_INPUT", "Yêu cầu còn vế thời gian chưa được parse; hãy xác nhận đúng một kỳ.")
 
 def requested_period(question: str, previous: dict, today: date) -> tuple[str | None, str | None]:
     """Kỳ tháng dùng UTC [đầu tháng, đầu tháng sau); không tự đoán năm thiếu."""
@@ -94,20 +96,20 @@ def requested_period(question: str, previous: dict, today: date) -> tuple[str | 
                         r"\b\d+\s+(?:ngay|days?|gio|hours?|phut|minutes?|giay|seconds?)\b",
                         r"\b\d+\s+(?:thang|nam)\s+(?:qua|truoc|gan nhat)\b")
     if any(re.search(pattern, text) for pattern in unsupported_time):
-        raise LiveError("PLAN_NEEDS_INPUT", "Kỳ này chưa thuộc grammar hỗ trợ; hãy chọn một tháng/năm hoặc hai biên ngày ISO tường minh.")
+        raise AppError("PLAN_NEEDS_INPUT", "Kỳ này chưa thuộc grammar hỗ trợ; hãy chọn một tháng/năm hoặc hai biên ngày ISO tường minh.")
     month_tokens = re.findall(r"\bthang\s*([+-]?\d+)\b", text)
     if any(not 1 <= int(token) <= 12 for token in month_tokens) or re.search(r"\bthang\s*[+-]?\d+[.,]\d+", text):
-        raise LiveError("PLAN_NEEDS_INPUT", "Tháng phải là số nguyên từ 1 đến 12; không tự sửa giá trị tháng.")
+        raise AppError("PLAN_NEEDS_INPUT", "Tháng phải là số nguyên từ 1 đến 12; không tự sửa giá trị tháng.")
     month_year_tokens = re.findall(r"\b(?:0?[1-9]|1[0-2])\s*[/\-]\s*20\d{2}\b", text)
     if len(month_tokens) > 1 or len(month_year_tokens) > 1:
-        raise LiveError("PLAN_NEEDS_INPUT", "Một lượt chỉ có một kỳ; nhiều tháng cần xác nhận bằng hai biên ngày ISO.")
+        raise AppError("PLAN_NEEDS_INPUT", "Một lượt chỉ có một kỳ; nhiều tháng cần xác nhận bằng hai biên ngày ISO.")
     all_periods = bool(re.search(r"\btat ca(?: cac)? ky\b", text)) or any(term in text for term in ("moi ky", "toan bo thoi gian", "all time", "khong gioi han ky"))
     if all_periods and (month_tokens or month_year_tokens or re.search(r"\b20\d{2}-\d{2}-\d{2}\b", text)):
-        raise LiveError("PLAN_NEEDS_INPUT", "Yêu cầu vừa bỏ giới hạn kỳ vừa nêu kỳ cụ thể; bạn muốn giữ điều kiện nào?")
+        raise AppError("PLAN_NEEDS_INPUT", "Yêu cầu vừa bỏ giới hạn kỳ vừa nêu kỳ cụ thể; bạn muốn giữ điều kiện nào?")
     if all_periods:
         residual = re.sub(r"\btat ca(?: cac)? ky\b|\bmoi ky\b|\btoan bo thoi gian\b|\ball time\b|\bkhong gioi han ky\b", "", text)
         if _unparsed_time(residual):
-            raise LiveError("PLAN_NEEDS_INPUT", "Yêu cầu toàn thời gian còn chứa kỳ chưa được xác nhận; hãy chọn rõ một phạm vi.")
+            raise AppError("PLAN_NEEDS_INPUT", "Yêu cầu toàn thời gian còn chứa kỳ chưa được xác nhận; hãy chọn rõ một phạm vi.")
         return None, None
     match = re.search(r"(?:thang\s*|\b)(1[0-2]|0?[1-9])\s*[/\-]\s*(20\d{2})\b", text)
     if not match:
@@ -128,7 +130,7 @@ def requested_period(question: str, previous: dict, today: date) -> tuple[str | 
         month_only = re.search(r"thang\s*(1[0-2]|0?[1-9])\b", text)
         if month_only:
             if not previous.get("period_start"):
-                raise LiveError("PLAN_NEEDS_INPUT", "Bạn muốn truy vấn tháng đó của năm nào?")
+                raise AppError("PLAN_NEEDS_INPUT", "Bạn muốn truy vấn tháng đó của năm nào?")
             month, year = int(month_only[1]), date.fromisoformat(previous["period_start"]).year
             period_spans = [month_only.span()]
         else:
@@ -137,18 +139,18 @@ def requested_period(question: str, previous: dict, today: date) -> tuple[str | 
                 try:
                     start, end = map(date.fromisoformat, iso)
                 except ValueError:
-                    raise LiveError("PLAN_NEEDS_INPUT", "Ngày bắt đầu/kết thúc không hợp lệ") from None
+                    raise AppError("PLAN_NEEDS_INPUT", "Ngày bắt đầu/kết thúc không hợp lệ") from None
                 if start >= end:
-                    raise LiveError("PLAN_NEEDS_INPUT", "Kỳ cần ngày bắt đầu trước ngày kết thúc (không bao gồm ngày kết thúc)")
+                    raise AppError("PLAN_NEEDS_INPUT", "Kỳ cần ngày bắt đầu trước ngày kết thúc (không bao gồm ngày kết thúc)")
                 spans = [item.span() for item in re.finditer(r"(?:\bngay\s+)?[\"']?20\d{2}-\d{2}-\d{2}[\"']?", text)]
                 _remaining_time(text, spans)
                 return start.isoformat(), end.isoformat()
             if iso:
-                raise LiveError("PLAN_NEEDS_INPUT", "Khoảng ngày cần đủ hai biên ISO; hãy xác nhận ngày bắt đầu và ngày kết thúc không bao gồm.")
+                raise AppError("PLAN_NEEDS_INPUT", "Khoảng ngày cần đủ hai biên ISO; hãy xác nhận ngày bắt đầu và ngày kết thúc không bao gồm.")
             if re.search(r"\b20\d{2}\b", text) and not iso:
-                raise LiveError("PLAN_NEEDS_INPUT", "Chưa chứng minh được dữ liệu đầy đủ cả năm; hãy chọn tháng hoặc khoảng ngày.")
+                raise AppError("PLAN_NEEDS_INPUT", "Chưa chứng minh được dữ liệu đầy đủ cả năm; hãy chọn tháng hoặc khoảng ngày.")
             if _unparsed_time(plain(_without_quoted_literals(question))):
-                raise LiveError("PLAN_NEEDS_INPUT", "Kỳ thời gian chưa được parse đầy đủ; hãy chọn một tháng/năm hoặc hai biên ngày ISO tường minh.")
+                raise AppError("PLAN_NEEDS_INPUT", "Kỳ thời gian chưa được parse đầy đủ; hãy chọn một tháng/năm hoặc hai biên ngày ISO tường minh.")
             return previous.get("period_start"), previous.get("period_end")
     _remaining_time(text, period_spans)
     return date(year, month, 1).isoformat(), date(year+1 if month == 12 else year, 1 if month == 12 else month+1, 1).isoformat()
@@ -158,6 +160,9 @@ NULL_REQUEST = re.compile(r"\b(?:thieu|null|chua co)\b")
 
 # Grammar nhận một tập mã ISO phổ biến, không xem acronym như KPI/API là tiền tệ.
 CURRENCY_CODES = frozenset("AUD CAD CHF CNY DKK EUR GBP HKD INR JPY KRW NOK NZD PLN SEK SGD THB USD VND ZAR".split())
+# Yêu cầu giới hạn số dòng trên câu đã plain() ("top 5", "giới hạn 10", "chỉ lấy 3", "liệt kê 5 khách hàng");
+# grounding và lưới an toàn số dùng chung. Tối đa 3 chữ số và không dính "/"/"-" để năm/ngày không thành limit.
+LIMIT_REQUEST = re.compile(r"\b(?:top|gioi han|chi(?: lay)?|liet ke|hien thi|lay)\s+(\d{1,3})\b(?![/\-.,]\d)")
 # Từ báo hiệu chia nhóm trên câu đã plain(); schema bounds và grounding phải nhận diện giống nhau.
 GROUP_MARKER = re.compile(r"\b(?:theo|tung|moi)\b")
 # Yêu cầu đếm giá trị phân biệt (câu đã plain()); dùng chung cho schema và grounding.
@@ -168,6 +173,25 @@ _GENERIC_STOPWORDS = frozenset({"theo", "moi", "tung", "cua", "trong", "co", "ha
                                 "cac", "nhung", "null", "khac", "nhau", "phan", "biet", "duy", "nhat", "tot", "cao", "thap",
                                 "lon", "nho", "ban", "nhieu", "it", "som", "muon", "tang", "giam", "thang", "nam", "tat",
                                 "toan", "ghi"})
+
+
+def unsupported_request(text: str, contract: SemanticContract) -> bool:
+    """Câu (đã plain()) nhắc khái niệm nguồn không có dữ liệu; chọn bảng và grounding dùng chung.
+
+    Kiểm trước cả câu hỏi KPI chưa duyệt: "doanh thu trung bình" là phép tính ngoài phạm vi, không phải
+    câu chờ phê duyệt KPI.
+    """
+    return any(phrase in text for phrase in contract.unsupported.phrases)
+
+
+def requests_sort(text: str) -> bool:
+    """Câu (đã plain()) yêu cầu sắp xếp/xếp hạng; schema bounds và grounding dùng chung.
+
+    "duy nhất" là đếm phân biệt, không phải "… nhất": che trước khi dò để câu "mã khách hàng duy nhất"
+    không bị đòi thứ tự sắp xếp.
+    """
+    text = re.sub(r"\bduy nhat\b", " ", text)
+    return bool(re.search(r"\b(?:xep|sap|tang|giam|nhat|top|dau tien|order by)\b", text))
 
 
 def requested_currencies(question: str) -> list[str]:
@@ -224,6 +248,22 @@ def _field_roles(context: SourceContext, table: str, contract: SemanticContract)
 def _field_matches(text: str, terms: tuple[str, ...]) -> list[re.Match]:
     """Tên đầy đủ và nhãn tiếng Việt là hai cách chỉ cùng một vai trò cột."""
     return list(re.finditer("|".join(_word_pattern(term) for term in sorted(terms, key=len, reverse=True)), text))
+
+def _outermost_columns(text: str, roles: dict[str, tuple[str, ...]]) -> list[str]:
+    """Cột có nhãn khớp trong câu, bỏ cột chỉ khớp bên trong nhãn dài hơn của một cột khác.
+
+    "mã khách hàng duy nhất" khớp cả nhãn "mã khách hàng" (customer_id) lẫn "mã khách hàng duy nhất"
+    (customer_unique_id), nhưng người dùng chỉ nêu cột sau. Nếu coi cả hai là cột được nêu thì grounding
+    nhận `COUNT(DISTINCT customer_id)`, đếm mã khách theo đơn thay vì người mua thật.
+    """
+    spans = {column: [match.span() for match in _field_matches(text, terms)] for column, terms in roles.items()}
+    spans = {column: found for column, found in spans.items() if found}
+
+    def covered(span: tuple[int, int], column: str) -> bool:
+        return any(other != column and start <= span[0] and span[1] <= end and end - start > span[1] - span[0]
+                   for other, found in spans.items() for start, end in found)
+    return sorted(column for column, found in spans.items() if not all(covered(span, column) for span in found))
+
 
 def _requested_entity(text: str, contract: SemanticContract) -> str | None:
     """Danh từ xuất hiện đầu tiên xác định grain đọc/đếm; metric KPI có grain riêng.
@@ -290,7 +330,7 @@ def _guard_single_request(text: str, contract: SemanticContract) -> None:
     derived = re.search(r"\b(?:ty le|phan tram|ty trong|binh quan|trung binh|tang truong|chenh lech|quy doi)\b|%", text)
     multiple = re.search(r"\b(?:sau do|dong thoi|va cho biet|roi cho biet|roi tinh|roi dem)\b", text)
     if len(signals) > 1 or len(count_targets) > 1 or derived or multiple:
-        raise LiveError("PLAN_NEEDS_INPUT", "Một lượt hiện chỉ hỗ trợ một metric/phép đọc theo contract; hãy tách yêu cầu hoặc chọn rõ một chỉ số.")
+        raise AppError("PLAN_NEEDS_INPUT", "Một lượt hiện chỉ hỗ trợ một metric/phép đọc theo contract; hãy tách yêu cầu hoặc chọn rõ một chỉ số.")
 
 def _literal_bound(item: PlanFilter, question: str, terms: tuple[str, ...]) -> bool:
     """Nhãn/operator có thể không dấu; giá trị phải khớp nguyên chuỗi người dùng.
@@ -407,7 +447,7 @@ def planning_bounds(question: str, previous: dict, context: SourceContext) -> di
     return {"columns": metric == "inspect", "count_distinct": metric == "row_count",
             "group_by": bool(GROUP_MARKER.search(text) or old.get("group_by")),
             "filters": ordinary_filters or fixed_predicates or followup_filter or kpi_scope,
-            "order_by": bool(old.get("order_by") or re.search(r"\b(?:xep|sap|tang|giam|nhat|top)\b|dau tien|order by", text))}
+            "order_by": bool(old.get("order_by") or requests_sort(text))}
 
 
 def planning_line_scope(question: str, previous: dict, context: SourceContext) -> bool:
@@ -445,8 +485,8 @@ def requested_projection(question: str, table: str, context: SourceContext) -> s
     roles = _field_roles(context, table, contract)
     projection = re.split(r"\b(?:co|thuoc|voi|where|trong)\b", text, maxsplit=1)[0]
     projectable = {key for key, spec in contract.fields.items() if spec.projection}
-    required = {column for column, terms in roles.items() if _field_matches(projection, terms)
-                and ".".join(column.split(".")[-2:]) in projectable}
+    required = {column for column in _outermost_columns(projection, roles)
+                if ".".join(column.split(".")[-2:]) in projectable}
     return {column for column in required if column.rsplit(".", 1)[0] == table or any(
         re.search(_word_pattern(term), projection) for term in contract.fields[".".join(column.split(".")[-2:])].labels)}
 
@@ -464,8 +504,10 @@ def requested_groups(question: str, table: str, context: SourceContext) -> set[s
         return set()
     dimensions = {key for key, spec in contract.fields.items() if spec.dimension}
     tail = text[marker.end():]
-    return {column for column, terms in _field_roles(context, table, contract).items()
-            if ".".join(column.split(".")[-2:]) in dimensions and _field_matches(tail, terms)}
+    # Nhãn nằm trong nhãn dài hơn của cột khác không tính ("theo mã khách hàng duy nhất" chỉ là
+    # customer_unique_id; nhóm thêm theo customer_id sẽ tách một người mua thành nhiều nhóm).
+    return {column for column in _outermost_columns(tail, _field_roles(context, table, contract))
+            if ".".join(column.split(".")[-2:]) in dimensions}
 
 
 def expected_count_distinct(question: str, previous: dict, table: str, context: SourceContext,
@@ -481,8 +523,7 @@ def expected_count_distinct(question: str, previous: dict, table: str, context: 
     spec = contract.metrics.get(metric or "")
     if any(term in text for term in DISTINCT_TERMS):
         if metric == "row_count":
-            roles = _field_roles(context, table, contract)
-            return sorted(column for column, terms in roles.items() if _field_matches(text, terms)) or None
+            return _outermost_columns(text, _field_roles(context, table, contract)) or None
         if spec and spec.aggregate == "count_distinct":
             return [None]
     old = previous.get("query_plan", {})
@@ -541,3 +582,33 @@ def unbound_literals(question: str, values: list[str], context: SourceContext) -
         if not any(token.casefold() in value for value in used):
             unbound.append(token)
     return unbound
+
+
+def _same_number(token: str, value: str) -> bool:
+    """Số trong câu khớp giá trị lọc: bằng nhau về số (bỏ dấu âm), hoặc là một phần tách rời của mã."""
+    try:
+        if abs(float(token.replace(",", "."))) == abs(float(value.replace(",", "."))):
+            return True
+    except ValueError:
+        pass
+    return bool(re.search(r"(?<!\d)" + re.escape(token) + r"(?!\d)", value))
+
+
+def unbound_numbers(question: str, values: list[str], limit: int, period: tuple[str | None, str | None]) -> list[str]:
+    """Số trong câu hỏi mà kế hoạch không dùng làm giá trị lọc, giới hạn dòng hoặc tháng/năm/ngày của kỳ.
+
+    Lưới an toàn cùng loại với `unbound_literals`, cho giá trị là số ("đánh giá 5 sao", "điểm từ 4 trở
+    lên"): grammar không nhận ra điều kiện thì schema cấm filter và model trả kế hoạch đếm cả bảng. Số
+    còn thừa trong câu cho thấy một điều kiện bị bỏ, nên grounding hỏi lại thay vì trả số của tập rộng
+    hơn. Kỳ chỉ "giải thích" được số khi kế hoạch có kỳ; bỏ qua phần trong nháy và số dính chữ (mã P03).
+    """
+    text = plain(_without_quoted_literals(question))
+    if any(period):
+        text = re.sub(r"\b20\d{2}-\d{2}-\d{2}\b", " ", text)
+        text = re.sub(r"\bthang\s*(?:1[0-2]|0?[1-9])(?:\s*[/\-]\s*20\d{2}|\s+(?:nam\s*)?20\d{2})?\b", " ", text)
+        text = re.sub(r"\b(?:1[0-2]|0?[1-9])\s*[/\-]\s*20\d{2}\b", " ", text)
+    # Cùng cú pháp giới hạn dòng với grounding.
+    text = LIMIT_REQUEST.sub(lambda match: " " if int(match[1]) == limit else match[0], text)
+    used = [value for value in values if value]
+    return [token for token in re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?(?!\w)", text)
+            if not any(_same_number(token, value) for value in used)]

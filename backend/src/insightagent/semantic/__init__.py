@@ -7,7 +7,7 @@ from functools import lru_cache
 from importlib import resources
 import tomllib
 
-from insightagent.core.json import canonical_sha256
+from insightagent.core.canonical_json import canonical_sha256
 from insightagent.domain.semantics import SemanticContract
 
 

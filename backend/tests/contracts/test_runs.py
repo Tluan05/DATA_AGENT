@@ -11,7 +11,7 @@ from sqlalchemy import update
 from insightagent.api.app import create_app
 from insightagent.database.catalog import analysis_runs
 from insightagent.database.postgres.demo import semantic_contract
-from tests.helpers.live import SOURCE_ID
+from tests.helpers.contexts import SOURCE_ID
 from tests.helpers.agent import FakeClient, FakeModel
 
 

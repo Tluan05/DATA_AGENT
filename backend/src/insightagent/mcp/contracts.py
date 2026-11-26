@@ -2,13 +2,14 @@
 from typing import Annotated, Any, Generic, TypeVar
 from pydantic import BaseModel, Field, model_validator
 
+from insightagent.domain.limits import MAX_QUERY_TABLES, MAX_SQL_CHARS
 from insightagent.domain.models import StrictModel
 
 # SDK dùng type hint công bố schema; giữ strict int để không nhận chuỗi số âm thầm.
 RowLimit = Annotated[int, Field(ge=1, le=500, strict=True)]
-SQL = Annotated[str, Field(min_length=1, max_length=4000)]
-# Tập bảng nguồn live được chọn cho một lượt; giới hạn khớp kiểm tra phạm vi ở service.
-TableList = Annotated[list[str], Field(min_length=1, max_length=4)]
+SQL = Annotated[str, Field(min_length=1, max_length=MAX_SQL_CHARS)]
+# Tập bảng nguồn PostgreSQL được chọn cho một lượt; giới hạn khớp kiểm tra phạm vi ở service.
+TableList = Annotated[list[str], Field(min_length=1, max_length=MAX_QUERY_TABLES)]
 T = TypeVar("T")
 
 
@@ -43,6 +44,6 @@ class ToolResponse(_ToolEnvelope):
     data: dict[str, Any] | None = None
 
 
-class LiveToolResponse(_ToolEnvelope, Generic[T]):
-    """Envelope live có kiểu cho từng tool, giữ nguyên schema và call_id hiện hành."""
+class TypedToolResponse(_ToolEnvelope, Generic[T]):
+    """Envelope có kiểu cho từng tool, giữ nguyên schema và call_id hiện hành."""
     data: T | None = None

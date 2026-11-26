@@ -2,8 +2,8 @@
 from uuid import uuid4
 from insightagent.agent.workflow import TableSelection, QueryDecision
 from insightagent.agent.planning import QueryPlan, QueryPlanDraft
-from tests.helpers.live import SOURCE_ID
-from tests.helpers.live import context, REVENUE_SQL
+from tests.helpers.contexts import SOURCE_ID
+from tests.helpers.contexts import context, REVENUE_SQL
 
 def revenue_plan(**changes):
     return QueryPlan(status="ready", metric="revenue", table="retail.order_lines", currency="GBP", **changes)
